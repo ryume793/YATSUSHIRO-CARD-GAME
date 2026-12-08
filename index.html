@@ -342,8 +342,8 @@ async function actDraw() {
   if (!isMyTurn() || state.acted) return;
   if (state.deck.length === 0) {
     if (state.discard.length === 0) return;
-    state.deck = shuffle(state.discard.splice(0));
-    pushLog(state, '山札を切り直しました');
+    state.deck = state.discard.splice(0).reverse();
+    pushLog(state, '捨て札の山をそのまま裏返して山札にしました');
   }
   const c = state.deck.pop();
   me().hand.push(c);
@@ -476,18 +476,17 @@ function openPile(kind) {
       body.appendChild(slide);
     }
   } else {
-    $('pileTitle').textContent = '山札（スライドで最後まで見られます）';
+    $('pileTitle').textContent = '山札（上が次に引くカード・生産の流れ）';
     const slide = document.createElement('div'); slide.className = 'pileSlide';
-    const shuffled = [...state.deck];
-    for (let i = shuffled.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]; }
-    shuffled.forEach((id, i) => { const b = backEl(id, true); b.style.zIndex = i + 1; slide.appendChild(b); });
+    const ordered = [...state.deck].reverse();
+    ordered.forEach((id, i) => { const b = backEl(id, true); b.style.zIndex = ordered.length - i; slide.appendChild(b); });
     body.appendChild(slide);
     const counts = { G: 0, R: 0, Y: 0 };
     for (const id of state.deck) counts[cardColor(id)]++;
     const info = document.createElement('div');
-    info.innerHTML = '<div class="pileInfo">残り <b>' + state.deck.length + '枚</b>（順番は分かりません）<br>' +
+    info.innerHTML = '<div class="pileInfo">残り <b>' + state.deck.length + '枚</b>（左が次に引くカードです。この先の色の流れ＝生産の流れが読めます）<br>' +
       '色の内訳：🌿いぐさ ×' + counts.G + '　🍅トマト ×' + counts.R + '　🍊ばんぺいゆ ×' + counts.Y + '<br>' +
-      '<span style="font-size:12px;color:#8a7a5c;">※色は全員に見えている情報から計算できます。数字は分かりません。</span></div>';
+      '<span style="font-size:12px;color:#8a7a5c;">※色の順番は全員に見えている情報です。数字は分かりません。</span></div>';
     body.appendChild(info);
   }
   $('pileModal').classList.remove('hidden');
