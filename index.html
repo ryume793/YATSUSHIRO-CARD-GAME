@@ -109,9 +109,14 @@
   .rules { font-size:12.5px; line-height:1.8; color:#6b5836; }
   .hidden { display:none; }
   .pool { text-align:center; font-size:15px; }
+  .card[data-drag] { touch-action:none; cursor:grab; }
+  .dragGhost { position:fixed; z-index:999; pointer-events:none; opacity:.94; transform:rotate(-4deg) scale(1.07); box-shadow:0 12px 26px rgba(60,40,0,.45); }
+  .dropHi { outline:3.5px solid #ffb52e; outline-offset:2px; border-radius:12px; }
+  button.soundBtn { position:fixed; top:10px; right:10px; z-index:60; width:46px; height:46px; border-radius:50%; padding:0; margin:0; font-size:21px; background:#fffdf7; border:2.5px solid #f08300; box-shadow:0 3px 0 rgba(240,131,0,.4); }
 </style>
 </head>
 <body>
+<button class="soundBtn" id="soundBtn" title="サウンド ON/OFF">🔊</button>
 <div id="app">
   <h1><span class="t1">やっちろ</span><span class="t2">カードゲーム</span></h1>
   <div class="sub">オンライン版（2〜4人）｜ いぐさ・トマト・ばんぺいゆの出荷競争！</div>
@@ -142,7 +147,8 @@
       手札は最初2枚。自分の番に1つだけアクションできます。<br>
       ・<b>引く</b>：山札から1枚引く<br>
       ・<b>拾う</b>：一番上の捨て札をもらう<br>
-      ・<b>もらう</b>：相手の手札から、色を指定して1枚もらう（相手の色と枚数は見えます）<br>
+      ・<b>もらう</b>：相手の手札のカードを1枚指名してもらう（色は見えますが、数字はもらうまで分かりません）<br>
+      ※「もらう」は相手のカードを自分の手札へ、「あげる」は自分のカードを相手へ、ドラッグ＆ドロップでもできます<br>
       ・<b>あげる</b>：自分のカードを1枚、相手にあげる（1ラウンドに1回だけ）<br>
       ・<b>捨てる</b>：自分のカードを1枚捨てる<br>
       アクションのあと、役ができていれば「上がり！」ができます（最初の1周は上がれません）。<br>
@@ -180,7 +186,7 @@
       <div class="sub" style="margin-top:8px;">山札・捨て札はタップで中身をチェックできます</div>
     </div>
     <div class="panel" id="opponentsPanel"></div>
-    <div class="panel">
+    <div class="panel" id="myPanel" data-drop="mine">
       <div class="oppHead"><span>あなたの手札</span><span class="coins" id="myCoins">🪙×0</span></div>
       <div class="hand" id="myHand"></div>
       <div id="actionArea"></div>
@@ -268,18 +274,20 @@ function dealRound(s) {
 function pushLog(s, msg) { s.log = [msg].concat(s.log || []).slice(0, 9); }
 
 function checkWin(hand) {
-  // 同じ色の5・5 → 2 coins
-  for (const c of ['G','R','Y']) {
-    const fives = hand.filter(id => cardColor(id) === c && cardNum(id) === 5);
-    if (fives.length >= 2) return { coins: 2, label: c === 'G' ? 'いぐさの5・5' : c === 'R' ? 'トマトの5・5' : 'ばんぺいゆの5・5' };
+  // 役は手札がちょうどその組み合わせ（ピッタリ）のときだけ成立する
+  // 同じ色の5・5（手札2枚ちょうど） → 2 coins
+  if (hand.length === 2 && cardColor(hand[0]) === cardColor(hand[1]) && cardNum(hand[0]) === 5 && cardNum(hand[1]) === 5) {
+    const c = cardColor(hand[0]);
+    return { coins: 2, label: c === 'G' ? 'いぐさの5・5' : c === 'R' ? 'トマトの5・5' : 'ばんぺいゆの5・5' };
   }
-  // 3色で同じ数字 → 1 coin
-  for (let n = 1; n <= 5; n++) {
-    if (['G','R','Y'].every(c => hand.some(id => cardColor(id) === c && cardNum(id) === n))) {
+  // 3色で同じ数字（手札3枚ちょうど） → 1 coin
+  if (hand.length === 3) {
+    const n = cardNum(hand[0]);
+    if (hand.every(id => cardNum(id) === n) && ['G','R','Y'].every(c => hand.some(id => cardColor(id) === c))) {
       return { coins: 1, label: '3色そろえて ' + n };
     }
   }
-  // 1色のみで合計10 → 1 coin
+  // 1色のみで合計10（手札全部がその色で合計ちょうど10） → 1 coin
   if (hand.length >= 2) {
     const colors = [...new Set(hand.map(cardColor))];
     if (colors.length === 1 && hand.reduce((a, id) => a + cardNum(id), 0) === 10) {
@@ -353,6 +361,7 @@ async function startGame() {
   state.pool = TOTAL_COINS;
   for (const p of state.players) p.coins = 0;
   state = dealRound(state);
+  sndDeal();
   await saveRoom();
 }
 async function nextRound() {
@@ -365,6 +374,7 @@ async function nextRound() {
     state.round += 1;
     state.starter = (state.starter + 1) % state.players.length;
     state = dealRound(state);
+    sndDeal();
   }
   await saveRoom();
 }
@@ -383,6 +393,7 @@ async function actDraw() {
   me().hand.push(c);
   state.acted = true;
   pushLog(state, me().name + 'さんが山札から引きました');
+  sndDraw();
   await saveRoom();
 }
 async function actPickup() {
@@ -391,6 +402,7 @@ async function actPickup() {
   me().hand.push(c);
   state.acted = true;
   pushLog(state, me().name + 'さんが捨て札を拾いました');
+  sndPickup();
   await saveRoom();
 }
 async function actDiscard(cardId) {
@@ -401,6 +413,7 @@ async function actDiscard(cardId) {
   state.discard.push(cardId);
   state.acted = true; pickMode = null;
   pushLog(state, me().name + 'さんが1枚捨てました');
+  sndDiscard();
   await saveRoom();
 }
 async function actTake(targetId, color) {
@@ -413,6 +426,7 @@ async function actTake(targetId, color) {
   me().hand.push(c);
   state.acted = true; pickMode = null;
   pushLog(state, me().name + 'さんが ' + t.name + 'さんから ' + PRODUCTS[color].name + ' をもらいました');
+  sndTake();
   await saveRoom();
 }
 async function actGive(targetId) {
@@ -425,6 +439,34 @@ async function actGive(targetId) {
   me().gave = true;
   state.acted = true; pickMode = null; giveCard = null;
   pushLog(state, me().name + 'さんが ' + t.name + 'さんにカードをあげました');
+  sndGive();
+  await saveRoom();
+}
+async function actTakeCard(targetId, cardId) {
+  if (!isMyTurn() || state.acted) return;
+  const t = state.players.find(p => p.id === targetId);
+  if (!t) return;
+  const i = t.hand.indexOf(cardId);
+  if (i < 0) return;
+  t.hand.splice(i, 1);
+  me().hand.push(cardId);
+  state.acted = true; pickMode = null;
+  pushLog(state, me().name + 'さんが ' + t.name + 'さんから ' + PRODUCTS[cardColor(cardId)].name + ' をもらいました');
+  sndTake();
+  await saveRoom();
+}
+async function actGiveDirect(cardId, targetId) {
+  if (!isMyTurn() || state.acted || me().gave) return;
+  const t = state.players.find(p => p.id === targetId);
+  if (!t) return;
+  const i = me().hand.indexOf(cardId);
+  if (i < 0) return;
+  me().hand.splice(i, 1);
+  t.hand.push(cardId);
+  me().gave = true;
+  state.acted = true; pickMode = null; giveCard = null;
+  pushLog(state, me().name + 'さんが ' + t.name + 'さんにカードをあげました');
+  sndGive();
   await saveRoom();
 }
 async function endTurn() {
@@ -443,6 +485,7 @@ async function declareWin() {
   state.pool -= award;
   state.lastWin = { name: me().name, label: win.label, coins: award };
   state.phase = 'roundEnd';
+  sndWin();
   pushLog(state, '🎉 ' + me().name + 'さんが上がり！「' + win.label + '」コイン' + award + '枚');
   await saveRoom();
 }
@@ -456,6 +499,7 @@ function startSolo(n) {
   for (let i = 1; i <= n; i++) players.push({ id: 'cpu' + i, name: 'CPU' + i, hand: [], coins: 0, gave: false, cpu: true });
   state = { v: 1, phase: 'lobby', players, hostId: myId, deck: [], discard: [], turn: 0, turnCount: 0, round: 1, pool: TOTAL_COINS, starter: 0, acted: false, log: ['CPUとの対戦を始めます'], lastWin: null, winners: null };
   state = dealRound(state);
+  sndDeal();
   render();
 }
 function exitSolo() {
@@ -502,6 +546,7 @@ async function cpuStep() {
     p.coins += award; state.pool -= award;
     state.lastWin = { name: p.name, label: win.label, coins: award };
     state.phase = 'roundEnd';
+    sndWin();
     pushLog(state, '🎉 ' + p.name + 'さんが上がり！「' + win.label + '」コイン' + award + '枚');
   } else {
     state.turn = (state.turn + 1) % state.players.length;
@@ -519,6 +564,7 @@ function cpuAct(p) {
     if (gainIf(top) >= 8) {
       p.hand.push(state.discard.pop()); state.acted = true;
       pushLog(state, p.name + 'さんが捨て札を拾いました');
+      sndPickup();
       return;
     }
   }
@@ -540,6 +586,7 @@ function cpuAct(p) {
     bestTake.t.hand.splice(bestTake.t.hand.indexOf(c), 1);
     p.hand.push(c); state.acted = true;
     pushLog(state, p.name + 'さんが ' + bestTake.t.name + 'さんから ' + PRODUCTS[bestTake.c].name + ' をもらいました');
+    sndTake();
     return;
   }
   let worst = null;
@@ -554,9 +601,11 @@ function cpuAct(p) {
       const t = others[Math.floor(Math.random() * others.length)];
       t.hand.push(worst.id); p.gave = true; state.acted = true;
       pushLog(state, p.name + 'さんが ' + t.name + 'さんにカードをあげました');
+      sndGive();
     } else {
       state.discard.push(worst.id); state.acted = true;
       pushLog(state, p.name + 'さんが1枚捨てました');
+      sndDiscard();
     }
     return;
   }
@@ -567,12 +616,14 @@ function cpuAct(p) {
   if (state.deck.length) {
     p.hand.push(state.deck.pop()); state.acted = true;
     pushLog(state, p.name + 'さんが山札から引きました');
+    sndDraw();
     return;
   }
   if (hand.length) {
     const id = hand[0];
     p.hand.splice(0, 1); state.discard.push(id); state.acted = true;
     pushLog(state, p.name + 'さんが1枚捨てました');
+      sndDiscard();
   }
   if (!state.acted) { state.acted = true; pushLog(state, p.name + 'さんは様子を見ました'); }
 }
@@ -720,12 +771,23 @@ function render() {
   state.players.forEach((p, idx) => {
     if (p.id === myId) return;
     const box = document.createElement('div'); box.className = 'oppBox';
+    box.dataset.dropPid = p.id;
     const head = document.createElement('div'); head.className = 'oppHead';
     head.innerHTML = '<span>' + escapeHtml(p.name) + (state.phase === 'playing' && idx === state.turn ? '<span class="tag turn">番</span>' : '') + '</span><span class="coins">🪙×' + p.coins + '</span>';
     box.appendChild(head);
     const hand = document.createElement('div'); hand.className = 'hand' + (p.hand.length >= 5 ? ' fanS' : '');
     const sorted = [...p.hand].sort();
-    sorted.forEach((id, i) => { const b = backEl(id); b.style.zIndex = sorted.length - i; hand.appendChild(b); });
+    sorted.forEach((id, i) => {
+      const b = backEl(id); b.style.zIndex = sorted.length - i;
+      if (isMyTurn() && !state.acted) {
+        b.dataset.drag = 'take'; b.dataset.pid = p.id; b.dataset.cid = id;
+        if (pickMode && pickMode.kind === 'take') {
+          b.classList.add('pickable');
+          b.onclick = () => { if (!window.__dragJustEnded) actTakeCard(p.id, id); };
+        }
+      }
+      hand.appendChild(b);
+    });
     if (p.hand.length === 0) hand.innerHTML = '<span style="font-size:12px;color:#aaa;">手札なし</span>';
     box.appendChild(hand);
     opp.appendChild(box);
@@ -740,6 +802,7 @@ function render() {
     sorted.forEach((id, i) => {
       const el = cardEl(id);
       el.style.zIndex = sorted.length - i;
+      if (isMyTurn() && !state.acted && !mine.gave) { el.dataset.drag = 'give'; el.dataset.cid = id; }
       if (pickMode && isMyTurn() && !state.acted) {
         el.classList.add('pickable');
         el.onclick = () => {
@@ -775,18 +838,8 @@ function renderActions() {
   if (!isMyTurn()) { area.innerHTML = '<div class="sub">相手の番を待っています…</div>'; return; }
   if (!state.acted) {
     if (pickMode && pickMode.kind === 'take') {
-      area.innerHTML = '<div class="sub">誰から、どの色をもらいますか？</div>';
+      area.innerHTML = '<div class="sub">相手のカードをタップするか、自分の手札へドラッグしてね（数字はもらうまで分かりません）</div>';
       const row = document.createElement('div'); row.className = 'choiceRow';
-      for (const p of state.players) {
-        if (p.id === myId) continue;
-        for (const c of ['G','R','Y']) {
-          if (!p.hand.some(id => cardColor(id) === c)) continue;
-          const b = document.createElement('button'); b.className = 'btn-sub';
-          b.textContent = p.name + 'さんの' + PRODUCTS[c].emoji + PRODUCTS[c].name;
-          b.onclick = () => actTake(p.id, c);
-          row.appendChild(b);
-        }
-      }
       const cancel = document.createElement('button'); cancel.className = 'btn-sub'; cancel.textContent = 'やめる';
       cancel.onclick = () => { pickMode = null; render(); };
       row.appendChild(cancel);
@@ -818,6 +871,9 @@ function renderActions() {
     mk('あげる', 'btn-act', () => { pickMode = { kind: 'give' }; render(); }, me().gave || me().hand.length === 0);
     mk('捨てる', 'btn-sub', () => { pickMode = { kind: 'discard' }; render(); }, me().hand.length === 0);
     area.appendChild(row);
+    const hint = document.createElement('div'); hint.className = 'sub'; hint.style.marginTop = '6px';
+    hint.textContent = 'ドラッグでもOK：相手のカード→自分の手札で「もらう」、自分のカード→相手で「あげる」';
+    area.appendChild(hint);
     if (me().gave) { const d = document.createElement('div'); d.className = 'sub'; d.textContent = '「あげる」はこのラウンドでもう使いました'; area.appendChild(d); }
     return;
   }
@@ -835,6 +891,118 @@ function renderActions() {
   const e = document.createElement('button'); e.className = 'btn-main'; e.textContent = 'ターン終了';
   e.onclick = endTurn; area.appendChild(e);
 }
+
+/* ---------- sound (synth SE + BGM) ---------- */
+let actx = null, masterGain = null, bgmTimer = null, bgmStep = 0;
+let soundOn = localStorage.getItem('ycg_sound') !== '0';
+function ensureAudio() {
+  if (actx) { if (actx.state === 'suspended') actx.resume(); return; }
+  try {
+    actx = new (window.AudioContext || window.webkitAudioContext)();
+    masterGain = actx.createGain(); masterGain.gain.value = 0.5; masterGain.connect(actx.destination);
+    startBgm();
+  } catch (e) { /* no audio */ }
+}
+document.addEventListener('pointerdown', ensureAudio);
+function tone(freq, t0, dur, type, vol, slideTo) {
+  if (!actx || !soundOn) return;
+  const t = actx.currentTime + t0;
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = type || 'sine';
+  o.frequency.setValueAtTime(freq, t);
+  if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(vol, t + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g); g.connect(masterGain);
+  o.start(t); o.stop(t + dur + 0.05);
+}
+function noiseBurst(t0, dur, vol, freq) {
+  if (!actx || !soundOn) return;
+  const len = Math.max(1, (dur * actx.sampleRate) | 0);
+  const buf = actx.createBuffer(1, len, actx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+  const src = actx.createBufferSource(); src.buffer = buf;
+  const f = actx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq || 1800; f.Q.value = 0.8;
+  const g = actx.createGain(); g.gain.value = vol;
+  src.connect(f); f.connect(g); g.connect(masterGain);
+  src.start(actx.currentTime + t0);
+}
+function sndDraw() { noiseBurst(0, 0.12, 0.22, 2400); }
+function sndPickup() { noiseBurst(0, 0.1, 0.2, 1800); tone(660, 0.02, 0.09, 'triangle', 0.1); }
+function sndDiscard() { noiseBurst(0, 0.08, 0.25, 1200); tone(180, 0, 0.08, 'sine', 0.13, 120); }
+function sndTake() { tone(587, 0, 0.1, 'triangle', 0.15); tone(880, 0.07, 0.15, 'triangle', 0.15); }
+function sndGive() { tone(880, 0, 0.1, 'triangle', 0.13); tone(659, 0.07, 0.15, 'triangle', 0.13); }
+function sndWin() { [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.09, 0.22, 'triangle', 0.17)); tone(1319, 0.38, 0.32, 'triangle', 0.15); noiseBurst(0.05, 0.3, 0.05, 5200); }
+function sndDeal() { noiseBurst(0, 0.09, 0.18, 2200); noiseBurst(0.1, 0.09, 0.18, 2000); }
+const BGM_LEAD = [523,587,659,784, 659,587,523,0, 440,523,587,659, 587,523,440,0, 523,587,659,784, 880,784,659,587, 659,587,523,0, 0,0,0,0];
+const BGM_BASS = [131,0,196,0, 175,0,196,0, 110,0,165,0, 175,0,196,0, 131,0,196,0, 175,0,220,0, 196,0,131,0, 0,0,0,0];
+function startBgm() {
+  if (bgmTimer) return;
+  bgmTimer = setInterval(() => {
+    if (!soundOn || !actx) return;
+    const i = bgmStep % 32;
+    if (BGM_LEAD[i]) tone(BGM_LEAD[i], 0, 0.22, 'triangle', 0.05);
+    if (BGM_BASS[i]) tone(BGM_BASS[i], 0, 0.24, 'sine', 0.085);
+    if (i % 2 === 0) noiseBurst(0, 0.03, 0.012, 6200);
+    bgmStep++;
+  }, 250);
+}
+$('soundBtn').textContent = soundOn ? '🔊' : '🔇';
+$('soundBtn').onclick = () => {
+  soundOn = !soundOn;
+  localStorage.setItem('ycg_sound', soundOn ? '1' : '0');
+  $('soundBtn').textContent = soundOn ? '🔊' : '🔇';
+  if (soundOn) { ensureAudio(); sndTake(); }
+};
+
+/* ---------- drag & drop（もらう／あげる） ---------- */
+let dragCtx = null;
+document.addEventListener('pointerdown', e => {
+  const el = e.target.closest ? e.target.closest('[data-drag]') : null;
+  if (!el) return;
+  dragCtx = { kind: el.dataset.drag, cid: el.dataset.cid, pid: el.dataset.pid, el, sx: e.clientX, sy: e.clientY, ghost: null, hi: null };
+});
+document.addEventListener('pointermove', e => {
+  if (!dragCtx) return;
+  if (!dragCtx.ghost) {
+    if (Math.hypot(e.clientX - dragCtx.sx, e.clientY - dragCtx.sy) < 10) return;
+    const g = dragCtx.el.cloneNode(true);
+    g.classList.add('dragGhost');
+    g.style.width = dragCtx.el.offsetWidth + 'px';
+    g.style.height = dragCtx.el.offsetHeight + 'px';
+    document.body.appendChild(g);
+    dragCtx.ghost = g;
+  }
+  dragCtx.ghost.style.left = (e.clientX - dragCtx.ghost.offsetWidth / 2) + 'px';
+  dragCtx.ghost.style.top = (e.clientY - dragCtx.ghost.offsetHeight / 2) + 'px';
+  let target = null;
+  const under = document.elementFromPoint(e.clientX, e.clientY);
+  if (under) {
+    if (dragCtx.kind === 'take') target = under.closest ? under.closest('[data-drop="mine"]') : null;
+    else { const z = under.closest ? under.closest('[data-drop-pid]') : null; target = z; dragCtx.dropPid = z ? z.dataset.dropPid : null; }
+  }
+  if (dragCtx.hi && dragCtx.hi !== target) dragCtx.hi.classList.remove('dropHi');
+  if (target) target.classList.add('dropHi');
+  dragCtx.hi = target;
+}, { passive: true });
+document.addEventListener('pointerup', e => {
+  if (!dragCtx) return;
+  const ctx = dragCtx; dragCtx = null;
+  if (ctx.hi) ctx.hi.classList.remove('dropHi');
+  if (!ctx.ghost) return;
+  ctx.ghost.remove();
+  window.__dragJustEnded = true;
+  setTimeout(() => { window.__dragJustEnded = false; }, 250);
+  if (ctx.kind === 'take' && ctx.hi) actTakeCard(ctx.pid, ctx.cid);
+  else if (ctx.kind === 'give' && ctx.dropPid) actGiveDirect(ctx.cid, ctx.dropPid);
+});
+document.addEventListener('pointercancel', () => {
+  if (dragCtx && dragCtx.ghost) dragCtx.ghost.remove();
+  if (dragCtx && dragCtx.hi) dragCtx.hi.classList.remove('dropHi');
+  dragCtx = null;
+});
 
 ['G5-0', 'R3-1', 'Y4-0'].forEach(id => $('heroCards').appendChild(cardEl(id)));
 $('solo1Btn').onclick = () => startSolo(1);
