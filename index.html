@@ -26,22 +26,51 @@
   .tag { font-size:11px; background:#e8873a; color:#fff; border-radius:8px; padding:2px 8px; margin-left:6px; }
   .tag.turn { background:#d64545; }
   .coins { color:#b8860b; font-weight:bold; }
-  /* cards */
+  /* cards — 実物カードのデザイン再現 */
   .hand { display:flex; flex-wrap:wrap; gap:8px; margin-top:6px; }
-  .card { width:64px; height:92px; border-radius:10px; border:2.5px solid; background:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; position:relative; user-select:none; }
-  .card .num { font-size:30px; font-weight:bold; line-height:1; }
-  .card .prod { font-size:11px; margin-top:3px; }
-  .card.G { border-color:#3d9970; color:#256b4a; background:#eefaf3; }
-  .card.R { border-color:#e05252; color:#a02c2c; background:#fdf0f0; }
-  .card.Y { border-color:#d9a41c; color:#8a6410; background:#fdf6dd; }
-  .card.pickable { cursor:pointer; box-shadow:0 0 0 3px #ffd76e; }
-  .card.small { width:40px; height:56px; border-radius:7px; }
-  .card.small .num { font-size:18px; }
-  .card.small .prod { font-size:8px; }
-  .card.back { align-items:center; justify-content:center; color:#fff; font-weight:bold; font-size:13px; }
-  .card.back.G { background:#3d9970; border-color:#256b4a; }
-  .card.back.R { background:#e05252; border-color:#a02c2c; }
-  .card.back.Y { background:#e8b93c; border-color:#b8860b; }
+  .card { width:66px; height:94px; border-radius:10px; background:#fff; position:relative; user-select:none; overflow:hidden; flex:none;
+    box-shadow:0 2px 5px rgba(60,40,0,.28), inset 0 1px 0 rgba(255,255,255,.4), inset 0 -2px 4px rgba(0,0,0,.12); }
+  /* 表（数字が見える面） */
+  .card.face.G { background:repeating-linear-gradient(-6deg, #79c74f 0 9px, #57ad38 9px 18px); }
+  .card.face.R { background:#e03327; }
+  .card.face.Y { background:linear-gradient(160deg, #f7e733, #eedd22); }
+  .card .motif { position:absolute; inset:0; width:100%; height:100%; }
+  .card .cnr { position:absolute; font-size:25px; font-weight:900; line-height:1; color:#f08300; z-index:2;
+    text-shadow:-2px 0 #fff, 2px 0 #fff, 0 -2px #fff, 0 2px #fff, -1.4px -1.4px #fff, 1.4px -1.4px #fff, -1.4px 1.4px #fff, 1.4px 1.4px #fff; }
+  .card .cnr.tl { top:3px; left:5px; }
+  .card .cnr.tr { top:3px; right:5px; }
+  .card .cnr.bl { bottom:3px; left:5px; transform:rotate(180deg); }
+  .card .cnr.br { bottom:3px; right:5px; transform:rotate(180deg); }
+  .card .prodPill { position:absolute; left:50%; bottom:5px; transform:translateX(-50%); z-index:2; background:rgba(255,255,255,.88); border-radius:8px; padding:1px 7px; font-size:10.5px; font-weight:bold; color:#5c4d33; white-space:nowrap; }
+  .card.pickable { cursor:pointer; box-shadow:0 0 0 3px #ffd76e, 0 2px 5px rgba(60,40,0,.28); }
+  .card.small { width:42px; height:60px; border-radius:7px; }
+  .card.small .cnr { font-size:15px; text-shadow:-1.4px 0 #fff, 1.4px 0 #fff, 0 -1.4px #fff, 0 1.4px #fff; }
+  .card.small .cnr.tl { top:2px; left:3px; } .card.small .cnr.tr { top:2px; right:3px; }
+  .card.small .cnr.bl { bottom:2px; left:3px; } .card.small .cnr.br { bottom:2px; right:3px; }
+  .card.small .prodPill { display:none; }
+  /* 裏（色だけの面：細かいダイヤ柄の質感） */
+  .card.back { background-image:repeating-linear-gradient(45deg, rgba(255,255,255,.14) 0 2px, transparent 2px 7px), repeating-linear-gradient(-45deg, rgba(255,255,255,.14) 0 2px, transparent 2px 7px), repeating-linear-gradient(45deg, rgba(0,0,0,.05) 0 2px, transparent 2px 7px), repeating-linear-gradient(-45deg, rgba(0,0,0,.05) 0 2px, transparent 2px 7px); }
+  .card.back.G { background-color:#3da33d; }
+  .card.back.R { background-color:#d92b20; }
+  .card.back.Y { background-color:#f0b90c; }
+  .card .pileTag { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); background:rgba(255,255,255,.9); color:#5c4d33; font-size:12px; font-weight:bold; border-radius:8px; padding:2px 8px; }
+  .card.deckStack { box-shadow:3px 3px 0 #fffdf7, 4px 4px 0 rgba(0,0,0,.18), 6px 6px 0 #fffdf7, 7px 7px 0 rgba(0,0,0,.14); }
+  .pileTap { cursor:pointer; }
+  /* 手札が多いとき：重ねて右上の数字が見える表示 */
+  .hand.fan { flex-wrap:nowrap; padding-top:8px; }
+  .hand.fan .card { margin-left:-38px; }
+  .hand.fan .card:first-child { margin-left:0; }
+  .hand.fanS { flex-wrap:nowrap; }
+  .hand.fanS .card { margin-left:-24px; }
+  .hand.fanS .card:first-child { margin-left:0; }
+  /* 札の中身チェック */
+  .overlay { position:fixed; inset:0; background:rgba(40,30,10,.55); z-index:50; display:flex; align-items:flex-end; justify-content:center; }
+  .sheet { background:#fffdf7; width:100%; max-width:560px; max-height:82vh; overflow-y:auto; border-radius:18px 18px 0 0; padding:16px; }
+  .sheetHead { display:flex; justify-content:space-between; align-items:center; font-weight:bold; font-size:16px; margin-bottom:10px; }
+  .sheetHead button { width:auto; margin:0; padding:8px 14px; font-size:14px; background:#f0e6cd; color:#6b5836; }
+  .pileGrid { display:flex; flex-wrap:wrap; gap:8px; }
+  .pileInfo { font-size:14px; line-height:2; }
+  .overlay.hidden { display:none; }
   .oppBox { margin-bottom:10px; }
   .oppHead { display:flex; justify-content:space-between; font-size:14px; font-weight:bold; margin-bottom:2px; }
   .pileRow { display:flex; gap:14px; justify-content:center; align-items:flex-start; text-align:center; }
@@ -108,14 +137,15 @@
       <div class="pool">中央のコイン：<span class="coins" id="poolCoins">🪙×14</span>　／　ラウンド <span id="roundNum">1</span></div>
       <div class="pileRow" style="margin-top:10px;">
         <div>
-          <div class="card back G" id="deckPile" style="margin:0 auto;">山札</div>
+          <div id="deckPile" class="pileTap" style="min-height:94px;"></div>
           <div class="pileLabel">山札 <span id="deckCount">0</span>枚</div>
         </div>
         <div>
-          <div id="discardTop" style="min-height:92px;"></div>
+          <div id="discardTop" class="pileTap" style="min-height:94px;"></div>
           <div class="pileLabel">捨て札 <span id="discardCount">0</span>枚</div>
         </div>
       </div>
+      <div class="sub" style="margin-top:8px;">山札・捨て札はタップで中身をチェックできます</div>
     </div>
     <div class="panel" id="opponentsPanel"></div>
     <div class="panel">
@@ -127,6 +157,13 @@
       <div style="font-weight:bold;font-size:13px;margin-bottom:4px;">📜 できごと</div>
       <div class="log" id="gameLog"></div>
     </div>
+  </div>
+</div>
+
+<div id="pileModal" class="overlay hidden">
+  <div class="sheet">
+    <div class="sheetHead"><span id="pileTitle">中身チェック</span><button id="pileClose">閉じる</button></div>
+    <div id="pileBody"></div>
   </div>
 </div>
 
@@ -373,19 +410,65 @@ async function declareWin() {
 }
 
 /* ---------- rendering ---------- */
+function starPoints(cx, cy, rO, rI, points) {
+  const pts = [];
+  for (let i = 0; i < points * 2; i++) {
+    const r = i % 2 === 0 ? rO : rI;
+    const a = (Math.PI * i) / points - Math.PI / 2;
+    pts.push((cx + r * Math.cos(a)).toFixed(1) + ',' + (cy + r * Math.sin(a)).toFixed(1));
+  }
+  return pts.join(' ');
+}
+function motifSVG(c) {
+  if (c === 'R') {
+    const tomato = (cx, cy, r) =>
+      '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="#e8483f" stroke="#fff" stroke-width="2.2"/>' +
+      '<polygon points="' + starPoints(cx, cy - r * 0.45, r * 0.52, r * 0.2, 6) + '" fill="#57ad38"/>';
+    return '<svg class="motif" viewBox="0 0 66 94">' + tomato(22, 30, 15) + tomato(46, 56, 16) + tomato(22, 74, 12) + '</svg>';
+  }
+  if (c === 'Y') {
+    return '<svg class="motif" viewBox="0 0 66 94"><circle cx="33" cy="44" r="25" fill="none" stroke="#fff" stroke-width="2.5"/>' +
+      '<polygon points="' + starPoints(33, 44, 8, 3.4, 8) + '" fill="#7ab648"/></svg>';
+  }
+  return '';
+}
 function cardEl(id, small) {
   const c = cardColor(id), n = cardNum(id);
   const div = document.createElement('div');
-  div.className = 'card ' + c + (small ? ' small' : '');
-  div.innerHTML = '<div class="num">' + n + '</div><div class="prod">' + PRODUCTS[c].emoji + PRODUCTS[c].name + '</div>';
+  div.className = 'card face ' + c + (small ? ' small' : '');
+  div.innerHTML = motifSVG(c) +
+    '<span class="cnr tl">' + n + '</span><span class="cnr tr">' + n + '</span><span class="cnr bl">' + n + '</span><span class="cnr br">' + n + '</span>' +
+    '<div class="prodPill">' + PRODUCTS[c].emoji + PRODUCTS[c].name + '</div>';
   return div;
 }
 function backEl(id) {
   const div = document.createElement('div');
   div.className = 'card back small ' + cardColor(id);
-  div.textContent = PRODUCTS[cardColor(id)].emoji;
   return div;
 }
+function openPile(kind) {
+  if (!state) return;
+  const body = $('pileBody');
+  body.innerHTML = '';
+  if (kind === 'discard') {
+    $('pileTitle').textContent = '捨て札の中身（上が新しい順）';
+    if (!state.discard.length) { body.innerHTML = '<div class="pileInfo">まだ捨て札はありません。</div>'; }
+    else {
+      const grid = document.createElement('div'); grid.className = 'pileGrid';
+      for (const id of [...state.discard].reverse()) grid.appendChild(cardEl(id, true));
+      body.appendChild(grid);
+    }
+  } else {
+    $('pileTitle').textContent = '山札の中身チェック';
+    const counts = { G: 0, R: 0, Y: 0 };
+    for (const id of state.deck) counts[cardColor(id)]++;
+    body.innerHTML = '<div class="pileInfo">残り <b>' + state.deck.length + '枚</b>（順番は分かりません）<br>' +
+      '色の内訳：🌿いぐさ ×' + counts.G + '　🍅トマト ×' + counts.R + '　🍊ばんぺいゆ ×' + counts.Y + '<br>' +
+      '<span style="font-size:12px;color:#8a7a5c;">※色は全員に見えている情報から計算できます。数字は分かりません。</span></div>';
+  }
+  $('pileModal').classList.remove('hidden');
+}
+function closePile() { $('pileModal').classList.add('hidden'); }
 function render() {
   if (!state) { show('home'); return; }
   if (state.phase === 'lobby') {
@@ -423,9 +506,19 @@ function render() {
   $('roundNum').textContent = state.round;
   $('deckCount').textContent = state.deck.length;
   $('discardCount').textContent = state.discard.length;
+  const dp = $('deckPile'); dp.innerHTML = '';
+  if (state.deck.length) {
+    const top = state.deck[state.deck.length - 1];
+    const b = document.createElement('div');
+    b.className = 'card back deckStack ' + cardColor(top);
+    b.innerHTML = '<span class="pileTag">山札</span>';
+    dp.appendChild(b);
+  } else { const d = document.createElement('div'); d.className = 'card'; d.style.color = '#bbb'; d.style.display = 'flex'; d.style.alignItems = 'center'; d.style.justifyContent = 'center'; d.textContent = 'なし'; dp.appendChild(d); }
+  dp.onclick = () => openPile('deck');
   const dt = $('discardTop'); dt.innerHTML = '';
   if (state.discard.length) dt.appendChild(cardEl(state.discard[state.discard.length - 1]));
-  else { const d = document.createElement('div'); d.className = 'card'; d.style.borderColor = '#ddd'; d.style.color = '#bbb'; d.textContent = 'なし'; dt.appendChild(d); }
+  else { const d = document.createElement('div'); d.className = 'card'; d.style.color = '#bbb'; d.style.display = 'flex'; d.style.alignItems = 'center'; d.style.justifyContent = 'center'; d.textContent = 'なし'; dt.appendChild(d); }
+  dt.onclick = () => openPile('discard');
 
   const opp = $('opponentsPanel'); opp.innerHTML = '';
   state.players.forEach((p, idx) => {
@@ -434,9 +527,9 @@ function render() {
     const head = document.createElement('div'); head.className = 'oppHead';
     head.innerHTML = '<span>' + escapeHtml(p.name) + (state.phase === 'playing' && idx === state.turn ? '<span class="tag turn">番</span>' : '') + '</span><span class="coins">🪙×' + p.coins + '</span>';
     box.appendChild(head);
-    const hand = document.createElement('div'); hand.className = 'hand';
+    const hand = document.createElement('div'); hand.className = 'hand' + (p.hand.length >= 5 ? ' fanS' : '');
     const sorted = [...p.hand].sort();
-    for (const id of sorted) hand.appendChild(backEl(id));
+    sorted.forEach((id, i) => { const b = backEl(id); b.style.zIndex = sorted.length - i; hand.appendChild(b); });
     if (p.hand.length === 0) hand.innerHTML = '<span style="font-size:12px;color:#aaa;">手札なし</span>';
     box.appendChild(hand);
     opp.appendChild(box);
@@ -447,8 +540,10 @@ function render() {
   if (mine) {
     $('myCoins').textContent = '🪙×' + mine.coins;
     const sorted = [...mine.hand].sort((a, b) => cardColor(a) === cardColor(b) ? cardNum(a) - cardNum(b) : cardColor(a) < cardColor(b) ? -1 : 1);
-    for (const id of sorted) {
+    myHand.className = 'hand' + (sorted.length >= 6 ? ' fan' : '');
+    sorted.forEach((id, i) => {
       const el = cardEl(id);
+      el.style.zIndex = sorted.length - i;
       if (pickMode && isMyTurn() && !state.acted) {
         el.classList.add('pickable');
         el.onclick = () => {
@@ -457,7 +552,7 @@ function render() {
         };
       }
       myHand.appendChild(el);
-    }
+    });
   }
   renderActions();
   $('gameLog').innerHTML = (state.log || []).map(l => '<div>' + escapeHtml(l) + '</div>').join('');
@@ -546,6 +641,8 @@ function renderActions() {
 $('createBtn').onclick = createRoom;
 $('joinBtn').onclick = joinRoom;
 $('startBtn').onclick = startGame;
+$('pileClose').onclick = closePile;
+$('pileModal').onclick = (e) => { if (e.target === $('pileModal')) closePile(); };
 render();
 </script>
 </body>
