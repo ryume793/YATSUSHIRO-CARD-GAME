@@ -109,7 +109,7 @@
   .rules { font-size:12.5px; line-height:1.8; color:#6b5836; }
   .hidden { display:none; }
   .pool { text-align:center; font-size:15px; }
-  .card[data-drag] { touch-action:none; cursor:grab; }
+  .card[data-drag] { touch-action:none !important; cursor:grab; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; }
   .dragGhost { position:fixed; z-index:999; pointer-events:none; opacity:.94; transform:rotate(-4deg) scale(1.07); box-shadow:0 12px 26px rgba(60,40,0,.45); }
   .dropHi { outline:3.5px solid #ffb52e; outline-offset:2px; border-radius:12px; }
   button.soundBtn { position:fixed; top:10px; right:10px; z-index:60; width:46px; height:46px; border-radius:50%; padding:0; margin:0; font-size:21px; background:#fffdf7; border:2.5px solid #f08300; box-shadow:0 3px 0 rgba(240,131,0,.4); }
@@ -1015,19 +1015,20 @@ function unlockScroll() {
 document.addEventListener('pointerdown', e => {
   const el = e.target.closest ? e.target.closest('[data-drag]') : null;
   if (!el) return;
+  el.style.touchAction = 'none';
+  lockScroll();
   dragCtx = { kind: el.dataset.drag, cid: el.dataset.cid, pid: el.dataset.pid, el, sx: e.clientX, sy: e.clientY, ghost: null, hi: null };
 });
 document.addEventListener('pointermove', e => {
   if (!dragCtx) return;
   if (!dragCtx.ghost) {
-    if (Math.hypot(e.clientX - dragCtx.sx, e.clientY - dragCtx.sy) < 10) return;
+    if (Math.hypot(e.clientX - dragCtx.sx, e.clientY - dragCtx.sy) < 4) return;
     const g = dragCtx.el.cloneNode(true);
     g.classList.add('dragGhost');
     g.style.width = dragCtx.el.offsetWidth + 'px';
     g.style.height = dragCtx.el.offsetHeight + 'px';
     document.body.appendChild(g);
     dragCtx.ghost = g;
-    lockScroll();
   }
   if (e.cancelable) e.preventDefault();
   dragCtx.ghost.style.left = (e.clientX - dragCtx.ghost.offsetWidth / 2) + 'px';
@@ -1046,8 +1047,8 @@ document.addEventListener('pointerup', e => {
   if (!dragCtx) return;
   const ctx = dragCtx; dragCtx = null;
   if (ctx.hi) ctx.hi.classList.remove('dropHi');
-  if (!ctx.ghost) return;
   unlockScroll();
+  if (!ctx.ghost) return;
   ctx.ghost.remove();
   window.__dragJustEnded = true;
   setTimeout(() => { window.__dragJustEnded = false; }, 250);
