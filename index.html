@@ -9,7 +9,7 @@
   body { margin:0; font-family: "Hiragino Maru Gothic ProN", "Hiragino Sans", sans-serif; color:#3a2e1e;
     background-color:#fff6da;
     background-image: radial-gradient(rgba(240,131,0,.20) 4px, transparent 4.6px), radial-gradient(rgba(224,51,39,.16) 4px, transparent 4.6px), radial-gradient(rgba(87,173,56,.18) 4px, transparent 4.6px);
-    background-size: 96px 96px; background-position: 0 0, 34px 52px, 66px 18px; }
+    background-size: 96px 96px; background-position: 0 0, 34px 52px, 66px 18px; overscroll-behavior: none; }
   #app { max-width: 560px; margin: 0 auto; padding: 12px 12px 40px; }
   h1 { font-size: 31px; font-weight:900; text-align:center; margin: 12px 0 2px; letter-spacing:1px; line-height:1.25; }
   h1 .t1 { color:#e03327; text-shadow:-2.4px 0 #fff, 2.4px 0 #fff, 0 -2.4px #fff, 0 2.4px #fff, -1.7px -1.7px #fff, 1.7px -1.7px #fff, -1.7px 1.7px #fff, 1.7px 1.7px #fff, 0 4px 0 rgba(160,60,10,.28); }
@@ -273,28 +273,63 @@ function dealRound(s) {
 }
 function pushLog(s, msg) { s.log = [msg].concat(s.log || []).slice(0, 9); }
 
-function checkWin(hand) {
-  // 役は手札がちょうどその組み合わせ（ピッタリ）のときだけ成立する
-  // 同じ色の5・5（手札2枚ちょうど） → 2 coins
-  if (hand.length === 2 && cardColor(hand[0]) === cardColor(hand[1]) && cardNum(hand[0]) === 5 && cardNum(hand[1]) === 5) {
-    const c = cardColor(hand[0]);
-    return { coins: 2, label: c === 'G' ? 'いぐさの5・5' : c === 'R' ? 'トマトの5・5' : 'ばんぺいゆの5・5' };
+function setInfo(cards) {
+  // カードの組がちょうど1つの役になっていれば {coins, label}、なければ null
+  if (cards.length === 2 && cardNum(cards[0]) === 5 && cardNum(cards[1]) === 5 && cardColor(cards[0]) === cardColor(cards[1])) {
+    return { coins: 2, label: PRODUCTS[cardColor(cards[0])].name + 'の5・5' };
   }
-  // 3色で同じ数字（手札3枚ちょうど） → 1 coin
-  if (hand.length === 3) {
-    const n = cardNum(hand[0]);
-    if (hand.every(id => cardNum(id) === n) && ['G','R','Y'].every(c => hand.some(id => cardColor(id) === c))) {
-      return { coins: 1, label: '3色そろえて ' + n };
-    }
+  if (cards.length === 3 && cards.every(id => cardNum(id) === cardNum(cards[0])) && new Set(cards.map(cardColor)).size === 3) {
+    return { coins: 1, label: '3色そろえて ' + cardNum(cards[0]) };
   }
-  // 1色のみで合計10（手札全部がその色で合計ちょうど10） → 1 coin
-  if (hand.length >= 2) {
-    const colors = [...new Set(hand.map(cardColor))];
-    if (colors.length === 1 && hand.reduce((a, id) => a + cardNum(id), 0) === 10) {
-      return { coins: 1, label: PRODUCTS[colors[0]].name + 'だけで合計10' };
-    }
+  if (cards.length >= 2 && new Set(cards.map(cardColor)).size === 1 && cards.reduce((a, id) => a + cardNum(id), 0) === 10) {
+    return { coins: 1, label: PRODUCTS[cardColor(cards[0])].name + 'だけで合計10' };
   }
   return null;
+}
+function partitionWin(cards) {
+  // 手札全体を役の組に分け切れれば、コイン最大の分け方を返す（余りカードがあると上がれない）
+  if (!cards.length) return { coins: 0, labels: [] };
+  const first = cards[0], rest = cards.slice(1);
+  let best = null;
+  const consider = (setCards, restCards) => {
+    const info = setInfo(setCards);
+    if (!info) return;
+    const sub = partitionWin(restCards);
+    if (!sub) return;
+    const total = info.coins + sub.coins;
+    if (!best || total > best.coins) best = { coins: total, labels: [info.label].concat(sub.labels) };
+  };
+  if (cardNum(first) === 5) {
+    rest.forEach((c, i) => {
+      if (cardNum(c) === 5 && cardColor(c) === cardColor(first)) consider([first, c], rest.filter((_, j) => j !== i));
+    });
+  }
+  const others = ['G','R','Y'].filter(c => c !== cardColor(first));
+  const ai = rest.findIndex(c => cardColor(c) === others[0] && cardNum(c) === cardNum(first));
+  const bi = rest.findIndex(c => cardColor(c) === others[1] && cardNum(c) === cardNum(first));
+  if (ai >= 0 && bi >= 0) consider([first, rest[ai], rest[bi]], rest.filter((_, j) => j !== ai && j !== bi));
+  const sameIdx = rest.map((c, i) => i).filter(i => cardColor(rest[i]) === cardColor(first));
+  const need = 10 - cardNum(first);
+  const enumSub = (start, chosen, sum) => {
+    if (sum === need && chosen.length >= 1) {
+      consider([first].concat(chosen.map(i => rest[i])), rest.filter((_, j) => !chosen.includes(j)));
+      return;
+    }
+    if (sum > need || chosen.length >= 4) return;
+    for (let k = start; k < sameIdx.length; k++) {
+      chosen.push(sameIdx[k]);
+      enumSub(k + 1, chosen, sum + cardNum(rest[sameIdx[k]]));
+      chosen.pop();
+    }
+  };
+  enumSub(0, [], 0);
+  return best;
+}
+function checkWin(hand) {
+  if (hand.length < 2) return null;
+  const p = partitionWin(hand);
+  if (!p || !p.labels.length) return null;
+  return { coins: p.coins, label: p.labels.join(' ＋ ') };
 }
 function canDeclare(s) { return s.turnCount >= s.players.length; }
 
@@ -959,6 +994,24 @@ $('soundBtn').onclick = () => {
 
 /* ---------- drag & drop（もらう／あげる） ---------- */
 let dragCtx = null;
+let savedScrollY = null;
+function lockScroll() {
+  if (savedScrollY !== null) return;
+  savedScrollY = window.scrollY;
+  document.body.style.position = 'fixed';
+  document.body.style.top = (-savedScrollY) + 'px';
+  document.body.style.left = '0';
+  document.body.style.right = '0';
+}
+function unlockScroll() {
+  if (savedScrollY === null) return;
+  document.body.style.position = '';
+  document.body.style.top = '';
+  document.body.style.left = '';
+  document.body.style.right = '';
+  window.scrollTo(0, savedScrollY);
+  savedScrollY = null;
+}
 document.addEventListener('pointerdown', e => {
   const el = e.target.closest ? e.target.closest('[data-drag]') : null;
   if (!el) return;
@@ -974,7 +1027,9 @@ document.addEventListener('pointermove', e => {
     g.style.height = dragCtx.el.offsetHeight + 'px';
     document.body.appendChild(g);
     dragCtx.ghost = g;
+    lockScroll();
   }
+  if (e.cancelable) e.preventDefault();
   dragCtx.ghost.style.left = (e.clientX - dragCtx.ghost.offsetWidth / 2) + 'px';
   dragCtx.ghost.style.top = (e.clientY - dragCtx.ghost.offsetHeight / 2) + 'px';
   let target = null;
@@ -986,12 +1041,13 @@ document.addEventListener('pointermove', e => {
   if (dragCtx.hi && dragCtx.hi !== target) dragCtx.hi.classList.remove('dropHi');
   if (target) target.classList.add('dropHi');
   dragCtx.hi = target;
-}, { passive: true });
+}, { passive: false });
 document.addEventListener('pointerup', e => {
   if (!dragCtx) return;
   const ctx = dragCtx; dragCtx = null;
   if (ctx.hi) ctx.hi.classList.remove('dropHi');
   if (!ctx.ghost) return;
+  unlockScroll();
   ctx.ghost.remove();
   window.__dragJustEnded = true;
   setTimeout(() => { window.__dragJustEnded = false; }, 250);
@@ -999,6 +1055,7 @@ document.addEventListener('pointerup', e => {
   else if (ctx.kind === 'give' && ctx.dropPid) actGiveDirect(ctx.cid, ctx.dropPid);
 });
 document.addEventListener('pointercancel', () => {
+  unlockScroll();
   if (dragCtx && dragCtx.ghost) dragCtx.ghost.remove();
   if (dragCtx && dragCtx.hi) dragCtx.hi.classList.remove('dropHi');
   dragCtx = null;
