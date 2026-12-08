@@ -518,7 +518,7 @@ async function declareWin() {
   const award = Math.min(state.pool, win.coins);
   me().coins += award;
   state.pool -= award;
-  state.lastWin = { name: me().name, label: win.label, coins: award };
+  state.lastWin = { name: me().name, label: win.label, coins: award, winnerId: myId };
   state.phase = 'roundEnd';
   sndWin();
   pushLog(state, '🎉 ' + me().name + 'さんが上がり！「' + win.label + '」コイン' + award + '枚');
@@ -579,7 +579,7 @@ async function cpuStep() {
   if (win && canDeclare(state)) {
     const award = Math.min(state.pool, win.coins);
     p.coins += award; state.pool -= award;
-    state.lastWin = { name: p.name, label: win.label, coins: award };
+    state.lastWin = { name: p.name, label: win.label, coins: award, winnerId: p.id };
     state.phase = 'roundEnd';
     sndWin();
     pushLog(state, '🎉 ' + p.name + 'さんが上がり！「' + win.label + '」コイン' + award + '枚');
@@ -807,12 +807,14 @@ function render() {
     if (p.id === myId) return;
     const box = document.createElement('div'); box.className = 'oppBox';
     box.dataset.dropPid = p.id;
+    const winnerOpen = (state.phase === 'roundEnd' || state.phase === 'gameEnd') && state.lastWin && state.lastWin.winnerId === p.id;
     const head = document.createElement('div'); head.className = 'oppHead';
-    head.innerHTML = '<span>' + escapeHtml(p.name) + (state.phase === 'playing' && idx === state.turn ? '<span class="tag turn">番</span>' : '') + '</span><span class="coins">🪙×' + p.coins + '</span>';
+    head.innerHTML = '<span>' + escapeHtml(p.name) + (state.phase === 'playing' && idx === state.turn ? '<span class="tag turn">番</span>' : '') + (winnerOpen ? '<span class="tag">🏆 上がり手札</span>' : '') + '</span><span class="coins">🪙×' + p.coins + '</span>';
     box.appendChild(head);
     const hand = document.createElement('div'); hand.className = 'hand' + (p.hand.length >= 5 ? ' fanS' : '');
-    const sorted = [...p.hand].sort();
+    const sorted = [...p.hand].sort((a, b) => cardColor(a) === cardColor(b) ? cardNum(a) - cardNum(b) : cardColor(a) < cardColor(b) ? -1 : 1);
     sorted.forEach((id, i) => {
+      if (winnerOpen) { const f = cardEl(id, true); f.style.zIndex = sorted.length - i; hand.appendChild(f); return; }
       const b = backEl(id); b.style.zIndex = sorted.length - i;
       if (isMyTurn() && !state.acted) {
         b.dataset.drag = 'take'; b.dataset.pid = p.id; b.dataset.cid = id;
