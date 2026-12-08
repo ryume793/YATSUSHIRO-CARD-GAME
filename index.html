@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>やっちろカードゲーム オンライン</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin:0; font-family: "Hiragino Maru Gothic ProN", "Hiragino Sans", sans-serif; background:#fdf6e3; color:#3a2e1e; }
+  #app { max-width: 560px; margin: 0 auto; padding: 12px 12px 40px; }
+  h1 { font-size: 22px; text-align:center; margin: 10px 0 2px; }
+  .sub { text-align:center; font-size:12px; color:#8a7a5c; margin-bottom:14px; }
+  .panel { background:#fffdf7; border:2px solid #e8dcc0; border-radius:14px; padding:14px; margin-bottom:12px; box-shadow:0 2px 6px rgba(120,90,20,.08); }
+  label { font-size:13px; font-weight:bold; display:block; margin:8px 0 4px; }
+  input[type=text] { width:100%; padding:12px; font-size:18px; border:2px solid #d8cba6; border-radius:10px; background:#fff; text-transform:uppercase; }
+  input#nameInput { text-transform:none; }
+  button { font-family:inherit; border:none; border-radius:12px; padding:13px 16px; font-size:16px; font-weight:bold; cursor:pointer; width:100%; margin-top:8px; }
+  button:disabled { opacity:.38; cursor:default; }
+  .btn-main { background:#e8873a; color:#fff; }
+  .btn-sub { background:#f0e6cd; color:#6b5836; }
+  .btn-win { background:#d64545; color:#fff; font-size:19px; padding:16px; }
+  .btn-act { background:#4a7fb5; color:#fff; }
+  .code { font-size:34px; letter-spacing:6px; text-align:center; font-weight:bold; color:#b35c14; margin:6px 0; }
+  .playerRow { display:flex; justify-content:space-between; align-items:center; padding:8px 4px; border-bottom:1px dashed #e8dcc0; font-size:15px; }
+  .playerRow:last-child { border-bottom:none; }
+  .tag { font-size:11px; background:#e8873a; color:#fff; border-radius:8px; padding:2px 8px; margin-left:6px; }
+  .tag.turn { background:#d64545; }
+  .coins { color:#b8860b; font-weight:bold; }
+  /* cards */
+  .hand { display:flex; flex-wrap:wrap; gap:8px; margin-top:6px; }
+  .card { width:64px; height:92px; border-radius:10px; border:2.5px solid; background:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; position:relative; user-select:none; }
+  .card .num { font-size:30px; font-weight:bold; line-height:1; }
+  .card .prod { font-size:11px; margin-top:3px; }
+  .card.G { border-color:#3d9970; color:#256b4a; background:#eefaf3; }
+  .card.R { border-color:#e05252; color:#a02c2c; background:#fdf0f0; }
+  .card.Y { border-color:#d9a41c; color:#8a6410; background:#fdf6dd; }
+  .card.pickable { cursor:pointer; box-shadow:0 0 0 3px #ffd76e; }
+  .card.small { width:40px; height:56px; border-radius:7px; }
+  .card.small .num { font-size:18px; }
+  .card.small .prod { font-size:8px; }
+  .card.back { align-items:center; justify-content:center; color:#fff; font-weight:bold; font-size:13px; }
+  .card.back.G { background:#3d9970; border-color:#256b4a; }
+  .card.back.R { background:#e05252; border-color:#a02c2c; }
+  .card.back.Y { background:#e8b93c; border-color:#b8860b; }
+  .oppBox { margin-bottom:10px; }
+  .oppHead { display:flex; justify-content:space-between; font-size:14px; font-weight:bold; margin-bottom:2px; }
+  .pileRow { display:flex; gap:14px; justify-content:center; align-items:flex-start; text-align:center; }
+  .pileLabel { font-size:12px; color:#8a7a5c; margin-top:4px; }
+  .log { font-size:13px; line-height:1.7; color:#5c4d33; }
+  .log div { border-bottom:1px dotted #eee2c4; padding:2px 0; }
+  .banner { text-align:center; font-size:17px; font-weight:bold; padding:10px; border-radius:12px; margin-bottom:12px; }
+  .banner.myturn { background:#ffe9a8; }
+  .banner.wait { background:#efe9da; color:#8a7a5c; }
+  .banner.win { background:#ffd3d3; color:#a02c2c; }
+  .choiceRow { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+  .choiceRow button { width:auto; flex:1; min-width:100px; margin-top:0; }
+  .err { color:#c0392b; font-size:13px; min-height:18px; text-align:center; }
+  .rules { font-size:12.5px; line-height:1.8; color:#6b5836; }
+  .hidden { display:none; }
+  .pool { text-align:center; font-size:15px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <h1>🃏 やっちろカードゲーム</h1>
+  <div class="sub">オンライン版（2〜4人）｜ いぐさ・トマト・ばんぺいゆの出荷競争！</div>
+
+  <!-- HOME -->
+  <div id="screen-home">
+    <div class="panel">
+      <label>あなたの名前</label>
+      <input type="text" id="nameInput" maxlength="10" placeholder="例：うめだ">
+      <button class="btn-main" id="createBtn">部屋を作る</button>
+      <label style="margin-top:16px;">部屋コードで参加</label>
+      <input type="text" id="codeInput" maxlength="4" placeholder="4文字のコード">
+      <button class="btn-sub" id="joinBtn">部屋に入る</button>
+      <div class="err" id="homeErr"></div>
+    </div>
+    <div class="panel rules">
+      <b>遊び方</b><br>
+      手札は最初2枚。自分の番に1つだけアクションできます。<br>
+      ・<b>引く</b>：山札から1枚引く<br>
+      ・<b>拾う</b>：一番上の捨て札をもらう<br>
+      ・<b>もらう</b>：相手の手札から、色を指定して1枚もらう（相手の色と枚数は見えます）<br>
+      ・<b>あげる</b>：自分のカードを1枚、相手にあげる（1ラウンドに1回だけ）<br>
+      ・<b>捨てる</b>：自分のカードを1枚捨てる<br>
+      アクションのあと、役ができていれば「上がり！」ができます（最初の1周は上がれません）。<br>
+      <b>役</b>：1色だけで合計10（コイン1枚）／ 3色で同じ数字（コイン1枚）／ 同じ色の5・5（コイン2枚）<br>
+      誰かが上がったらラウンド終了。コイン（全部で14枚）が尽きたら、コイン最多の人の勝ちです。
+    </div>
+  </div>
+
+  <!-- LOBBY -->
+  <div id="screen-lobby" class="hidden">
+    <div class="panel">
+      <div style="text-align:center;font-size:13px;color:#8a7a5c;">部屋コード（友だちに教えてね）</div>
+      <div class="code" id="lobbyCode">----</div>
+      <div id="lobbyPlayers"></div>
+      <button class="btn-main hidden" id="startBtn">ゲームスタート！</button>
+      <div class="sub" id="lobbyWait" style="margin-top:10px;">ホストがスタートするのを待っています…</div>
+    </div>
+  </div>
+
+  <!-- GAME -->
+  <div id="screen-game" class="hidden">
+    <div class="banner wait" id="turnBanner">…</div>
+    <div class="panel">
+      <div class="pool">中央のコイン：<span class="coins" id="poolCoins">🪙×14</span>　／　ラウンド <span id="roundNum">1</span></div>
+      <div class="pileRow" style="margin-top:10px;">
+        <div>
+          <div class="card back G" id="deckPile" style="margin:0 auto;">山札</div>
+          <div class="pileLabel">山札 <span id="deckCount">0</span>枚</div>
+        </div>
+        <div>
+          <div id="discardTop" style="min-height:92px;"></div>
+          <div class="pileLabel">捨て札 <span id="discardCount">0</span>枚</div>
+        </div>
+      </div>
+    </div>
+    <div class="panel" id="opponentsPanel"></div>
+    <div class="panel">
+      <div class="oppHead"><span>あなたの手札</span><span class="coins" id="myCoins">🪙×0</span></div>
+      <div class="hand" id="myHand"></div>
+      <div id="actionArea"></div>
+    </div>
+    <div class="panel">
+      <div style="font-weight:bold;font-size:13px;margin-bottom:4px;">📜 できごと</div>
+      <div class="log" id="gameLog"></div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const SUPABASE_URL = 'https://dyclzavipuynrpaqaxje.supabase.co';
+const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR5Y2x6YXZpcHV5bnJwYXFheGplIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYzODk2NzIsImV4cCI6MjExMTk2NTY3Mn0.GwrsPCGrNlZVSmiT2WVqwu2qpRjnQ5J7ogKU0xf4stQ';
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const PRODUCTS = {
+  G: { name: 'いぐさ', emoji: '🌿' },
+  R: { name: 'トマト', emoji: '🍅' },
+  Y: { name: 'ばんぺいゆ', emoji: '🍊' },
+};
+const TOTAL_COINS = 14;
+
+let myId = localStorage.getItem('ycg_pid');
+if (!myId) { myId = 'p' + Math.random().toString(36).slice(2, 10); localStorage.setItem('ycg_pid', myId); }
+let roomCode = null;
+let state = null;
+let pollTimer = null;
+let pickMode = null; // {kind:'discard'|'give'} card picking in progress
+let giveCard = null;
+
+const $ = id => document.getElementById(id);
+$('nameInput').value = localStorage.getItem('ycg_name') || '';
+
+function myName() { return ($('nameInput').value || '').trim() || 'ゲスト'; }
+function saveName() { localStorage.setItem('ycg_name', myName()); }
+function show(screen) {
+  ['home','lobby','game'].forEach(s => $('screen-' + s).classList.toggle('hidden', s !== screen));
+}
+function err(msg) { $('homeErr').textContent = msg || ''; }
+
+/* ---------- game state ---------- */
+function buildDeck() {
+  const d = [];
+  for (const c of ['G','R','Y']) for (let n = 1; n <= 5; n++) for (let k = 0; k < 2; k++) d.push(c + n + '-' + k);
+  return shuffle(d);
+}
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function cardColor(id) { return id[0]; }
+function cardNum(id) { return parseInt(id[1], 10); }
+
+function newLobbyState(hostId, hostName) {
+  return {
+    v: 1, phase: 'lobby',
+    players: [{ id: hostId, name: hostName, hand: [], coins: 0, gave: false }],
+    hostId, deck: [], discard: [], turn: 0, turnCount: 0, round: 1,
+    pool: TOTAL_COINS, starter: 0, acted: false, log: ['部屋が作られました'], lastWin: null, winners: null,
+  };
+}
+function dealRound(s) {
+  s.deck = buildDeck();
+  s.discard = [];
+  for (const p of s.players) { p.hand = [s.deck.pop(), s.deck.pop()]; p.gave = false; }
+  s.turn = s.starter % s.players.length;
+  s.turnCount = 0;
+  s.acted = false;
+  s.lastWin = null;
+  s.phase = 'playing';
+  pushLog(s, 'ラウンド' + s.round + ' 開始！ ' + s.players[s.turn].name + 'さんから');
+  return s;
+}
+function pushLog(s, msg) { s.log = [msg].concat(s.log || []).slice(0, 9); }
+
+function checkWin(hand) {
+  // 同じ色の5・5 → 2 coins
+  for (const c of ['G','R','Y']) {
+    const fives = hand.filter(id => cardColor(id) === c && cardNum(id) === 5);
+    if (fives.length >= 2) return { coins: 2, label: c === 'G' ? 'いぐさの5・5' : c === 'R' ? 'トマトの5・5' : 'ばんぺいゆの5・5' };
+  }
+  // 3色で同じ数字 → 1 coin
+  for (let n = 1; n <= 5; n++) {
+    if (['G','R','Y'].every(c => hand.some(id => cardColor(id) === c && cardNum(id) === n))) {
+      return { coins: 1, label: '3色そろえて ' + n };
+    }
+  }
+  // 1色のみで合計10 → 1 coin
+  if (hand.length >= 2) {
+    const colors = [...new Set(hand.map(cardColor))];
+    if (colors.length === 1 && hand.reduce((a, id) => a + cardNum(id), 0) === 10) {
+      return { coins: 1, label: PRODUCTS[colors[0]].name + 'だけで合計10' };
+    }
+  }
+  return null;
+}
+function canDeclare(s) { return s.turnCount >= s.players.length; }
+
+/* ---------- room ops ---------- */
+async function fetchRoom(code) {
+  const { data, error } = await sb.from('card_rooms').select('state').eq('code', code).single();
+  if (error) return null;
+  return data.state;
+}
+async function saveRoom() {
+  state.v = (state.v || 1) + 1;
+  await sb.from('card_rooms').update({ state, updated_at: new Date().toISOString() }).eq('code', roomCode);
+  render();
+}
+function genCode() {
+  const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  let c = ''; for (let i = 0; i < 4; i++) c += chars[Math.floor(Math.random() * chars.length)];
+  return c;
+}
+async function createRoom() {
+  err(''); saveName();
+  const code = genCode();
+  const s = newLobbyState(myId, myName());
+  const { error } = await sb.from('card_rooms').insert({ code, state: s });
+  if (error) { err('部屋を作れませんでした。もう一度試してください'); return; }
+  roomCode = code; state = s;
+  subscribe(); render();
+}
+async function joinRoom() {
+  err(''); saveName();
+  const code = ($('codeInput').value || '').trim().toUpperCase();
+  if (code.length !== 4) { err('4文字のコードを入れてください'); return; }
+  const s = await fetchRoom(code);
+  if (!s) { err('そのコードの部屋が見つかりません'); return; }
+  if (!s.players.some(p => p.id === myId)) {
+    if (s.phase !== 'lobby') { err('その部屋はもうゲーム中です'); return; }
+    if (s.players.length >= 4) { err('その部屋は満員です（4人まで）'); return; }
+    s.players.push({ id: myId, name: myName(), hand: [], coins: 0, gave: false });
+    pushLog(s, myName() + 'さんが入りました');
+    roomCode = code; state = s;
+    await saveRoom();
+  } else {
+    roomCode = code; state = s;
+  }
+  subscribe(); render();
+}
+function subscribe() {
+  sb.channel('card-room-' + roomCode)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'card_rooms', filter: 'code=eq.' + roomCode }, payload => {
+      if (payload.new && payload.new.state) { state = payload.new.state; pickMode = null; render(); }
+    }).subscribe();
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(async () => {
+    if (!roomCode) return;
+    const s = await fetchRoom(roomCode);
+    if (s && state && s.v !== state.v) { state = s; pickMode = null; render(); }
+  }, 4000);
+}
+async function startGame() {
+  if (state.players.length < 2) return;
+  state.starter = 0;
+  state.round = 1;
+  state.pool = TOTAL_COINS;
+  for (const p of state.players) p.coins = 0;
+  state = dealRound(state);
+  await saveRoom();
+}
+async function nextRound() {
+  if (state.pool <= 0) {
+    const max = Math.max(...state.players.map(p => p.coins));
+    state.winners = state.players.filter(p => p.coins === max).map(p => p.name);
+    state.phase = 'gameEnd';
+    pushLog(state, '🏆 ゲーム終了！');
+  } else {
+    state.round += 1;
+    state.starter = (state.starter + 1) % state.players.length;
+    state = dealRound(state);
+  }
+  await saveRoom();
+}
+/* ---------- actions ---------- */
+function me() { return state.players.find(p => p.id === myId); }
+function isMyTurn() { return state && state.phase === 'playing' && state.players[state.turn] && state.players[state.turn].id === myId; }
+
+async function actDraw() {
+  if (!isMyTurn() || state.acted) return;
+  if (state.deck.length === 0) {
+    if (state.discard.length === 0) return;
+    state.deck = shuffle(state.discard.splice(0));
+    pushLog(state, '山札を切り直しました');
+  }
+  const c = state.deck.pop();
+  me().hand.push(c);
+  state.acted = true;
+  pushLog(state, me().name + 'さんが山札から引きました');
+  await saveRoom();
+}
+async function actPickup() {
+  if (!isMyTurn() || state.acted || state.discard.length === 0) return;
+  const c = state.discard.pop();
+  me().hand.push(c);
+  state.acted = true;
+  pushLog(state, me().name + 'さんが捨て札を拾いました');
+  await saveRoom();
+}
+async function actDiscard(cardId) {
+  if (!isMyTurn() || state.acted) return;
+  const i = me().hand.indexOf(cardId);
+  if (i < 0) return;
+  me().hand.splice(i, 1);
+  state.discard.push(cardId);
+  state.acted = true; pickMode = null;
+  pushLog(state, me().name + 'さんが1枚捨てました');
+  await saveRoom();
+}
+async function actTake(targetId, color) {
+  if (!isMyTurn() || state.acted) return;
+  const t = state.players.find(p => p.id === targetId);
+  const options = t.hand.filter(id => cardColor(id) === color);
+  if (options.length === 0) return;
+  const c = options[Math.floor(Math.random() * options.length)];
+  t.hand.splice(t.hand.indexOf(c), 1);
+  me().hand.push(c);
+  state.acted = true; pickMode = null;
+  pushLog(state, me().name + 'さんが ' + t.name + 'さんから ' + PRODUCTS[color].name + ' をもらいました');
+  await saveRoom();
+}
+async function actGive(targetId) {
+  if (!isMyTurn() || state.acted || !giveCard) return;
+  const t = state.players.find(p => p.id === targetId);
+  const i = me().hand.indexOf(giveCard);
+  if (i < 0) return;
+  me().hand.splice(i, 1);
+  t.hand.push(giveCard);
+  me().gave = true;
+  state.acted = true; pickMode = null; giveCard = null;
+  pushLog(state, me().name + 'さんが ' + t.name + 'さんにカードをあげました');
+  await saveRoom();
+}
+async function endTurn() {
+  if (!isMyTurn() || !state.acted) return;
+  state.turn = (state.turn + 1) % state.players.length;
+  state.turnCount += 1;
+  state.acted = false;
+  await saveRoom();
+}
+async function declareWin() {
+  if (!isMyTurn() || !state.acted || !canDeclare(state)) return;
+  const win = checkWin(me().hand);
+  if (!win) return;
+  const award = Math.min(state.pool, win.coins);
+  me().coins += award;
+  state.pool -= award;
+  state.lastWin = { name: me().name, label: win.label, coins: award };
+  state.phase = 'roundEnd';
+  pushLog(state, '🎉 ' + me().name + 'さんが上がり！「' + win.label + '」コイン' + award + '枚');
+  await saveRoom();
+}
+
+/* ---------- rendering ---------- */
+function cardEl(id, small) {
+  const c = cardColor(id), n = cardNum(id);
+  const div = document.createElement('div');
+  div.className = 'card ' + c + (small ? ' small' : '');
+  div.innerHTML = '<div class="num">' + n + '</div><div class="prod">' + PRODUCTS[c].emoji + PRODUCTS[c].name + '</div>';
+  return div;
+}
+function backEl(id) {
+  const div = document.createElement('div');
+  div.className = 'card back small ' + cardColor(id);
+  div.textContent = PRODUCTS[cardColor(id)].emoji;
+  return div;
+}
+function render() {
+  if (!state) { show('home'); return; }
+  if (state.phase === 'lobby') {
+    show('lobby');
+    $('lobbyCode').textContent = roomCode;
+    $('lobbyPlayers').innerHTML = '';
+    for (const p of state.players) {
+      const row = document.createElement('div');
+      row.className = 'playerRow';
+      row.innerHTML = '<span>' + escapeHtml(p.name) + (p.id === state.hostId ? '<span class="tag">ホスト</span>' : '') + (p.id === myId ? '<span class="tag" style="background:#4a7fb5;">あなた</span>' : '') + '</span><span>' + (p.id === myId ? '' : '') + '</span>';
+      $('lobbyPlayers').appendChild(row);
+    }
+    const isHost = state.hostId === myId;
+    $('startBtn').classList.toggle('hidden', !isHost || state.players.length < 2);
+    $('lobbyWait').textContent = state.players.length < 2 ? 'あと1人以上、友だちが入るのを待っています…' : (isHost ? '全員そろったらスタート！' : 'ホストがスタートするのを待っています…');
+    return;
+  }
+  show('game');
+  const banner = $('turnBanner');
+  const cur = state.players[state.turn];
+  if (state.phase === 'gameEnd') {
+    banner.className = 'banner win';
+    banner.textContent = '🏆 勝者は ' + (state.winners || []).join('さん・') + 'さん！おめでとう！';
+  } else if (state.phase === 'roundEnd' && state.lastWin) {
+    banner.className = 'banner win';
+    banner.textContent = '🎉 ' + state.lastWin.name + 'さんの上がり！「' + state.lastWin.label + '」でコイン' + state.lastWin.coins + '枚';
+  } else if (isMyTurn()) {
+    banner.className = 'banner myturn';
+    banner.textContent = state.acted ? 'あなたの番です（上がりか、ターン終了をどうぞ）' : 'あなたの番です！アクションを1つ選んでね';
+  } else {
+    banner.className = 'banner wait';
+    banner.textContent = cur ? cur.name + 'さんの番です…' : '…';
+  }
+  $('poolCoins').textContent = '🪙×' + state.pool;
+  $('roundNum').textContent = state.round;
+  $('deckCount').textContent = state.deck.length;
+  $('discardCount').textContent = state.discard.length;
+  const dt = $('discardTop'); dt.innerHTML = '';
+  if (state.discard.length) dt.appendChild(cardEl(state.discard[state.discard.length - 1]));
+  else { const d = document.createElement('div'); d.className = 'card'; d.style.borderColor = '#ddd'; d.style.color = '#bbb'; d.textContent = 'なし'; dt.appendChild(d); }
+
+  const opp = $('opponentsPanel'); opp.innerHTML = '';
+  state.players.forEach((p, idx) => {
+    if (p.id === myId) return;
+    const box = document.createElement('div'); box.className = 'oppBox';
+    const head = document.createElement('div'); head.className = 'oppHead';
+    head.innerHTML = '<span>' + escapeHtml(p.name) + (state.phase === 'playing' && idx === state.turn ? '<span class="tag turn">番</span>' : '') + '</span><span class="coins">🪙×' + p.coins + '</span>';
+    box.appendChild(head);
+    const hand = document.createElement('div'); hand.className = 'hand';
+    const sorted = [...p.hand].sort();
+    for (const id of sorted) hand.appendChild(backEl(id));
+    if (p.hand.length === 0) hand.innerHTML = '<span style="font-size:12px;color:#aaa;">手札なし</span>';
+    box.appendChild(hand);
+    opp.appendChild(box);
+  });
+
+  const myHand = $('myHand'); myHand.innerHTML = '';
+  const mine = me();
+  if (mine) {
+    $('myCoins').textContent = '🪙×' + mine.coins;
+    const sorted = [...mine.hand].sort((a, b) => cardColor(a) === cardColor(b) ? cardNum(a) - cardNum(b) : cardColor(a) < cardColor(b) ? -1 : 1);
+    for (const id of sorted) {
+      const el = cardEl(id);
+      if (pickMode && isMyTurn() && !state.acted) {
+        el.classList.add('pickable');
+        el.onclick = () => {
+          if (pickMode.kind === 'discard') actDiscard(id);
+          else if (pickMode.kind === 'give') { giveCard = id; pickMode = { kind: 'giveTarget' }; render(); }
+        };
+      }
+      myHand.appendChild(el);
+    }
+  }
+  renderActions();
+  $('gameLog').innerHTML = (state.log || []).map(l => '<div>' + escapeHtml(l) + '</div>').join('');
+}
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m])); }
+
+function renderActions() {
+  const area = $('actionArea'); area.innerHTML = '';
+  if (state.phase === 'roundEnd' || state.phase === 'gameEnd') {
+    if (state.phase === 'roundEnd' && state.hostId === myId) {
+      const b = document.createElement('button'); b.className = 'btn-main';
+      b.textContent = state.pool <= 0 ? '結果を見る' : '次のラウンドへ';
+      b.onclick = nextRound; area.appendChild(b);
+    } else if (state.phase === 'roundEnd') {
+      area.innerHTML = '<div class="sub">ホストが次のラウンドを始めるのを待っています…</div>';
+    }
+    if (state.phase === 'gameEnd') {
+      area.innerHTML = '<div class="sub">おつかれさまでした！また遊んでね。</div>';
+    }
+    return;
+  }
+  if (!isMyTurn()) { area.innerHTML = '<div class="sub">相手の番を待っています…</div>'; return; }
+  if (!state.acted) {
+    if (pickMode && pickMode.kind === 'take') {
+      area.innerHTML = '<div class="sub">誰から、どの色をもらいますか？</div>';
+      const row = document.createElement('div'); row.className = 'choiceRow';
+      for (const p of state.players) {
+        if (p.id === myId) continue;
+        for (const c of ['G','R','Y']) {
+          if (!p.hand.some(id => cardColor(id) === c)) continue;
+          const b = document.createElement('button'); b.className = 'btn-sub';
+          b.textContent = p.name + 'さんの' + PRODUCTS[c].emoji + PRODUCTS[c].name;
+          b.onclick = () => actTake(p.id, c);
+          row.appendChild(b);
+        }
+      }
+      const cancel = document.createElement('button'); cancel.className = 'btn-sub'; cancel.textContent = 'やめる';
+      cancel.onclick = () => { pickMode = null; render(); };
+      row.appendChild(cancel);
+      area.appendChild(row);
+      return;
+    }
+    if (pickMode && pickMode.kind === 'giveTarget') {
+      area.innerHTML = '<div class="sub">誰にあげますか？</div>';
+      const row = document.createElement('div'); row.className = 'choiceRow';
+      for (const p of state.players) {
+        if (p.id === myId) continue;
+        const b = document.createElement('button'); b.className = 'btn-sub';
+        b.textContent = p.name + 'さんにあげる';
+        b.onclick = () => actGive(p.id);
+        row.appendChild(b);
+      }
+      const cancel = document.createElement('button'); cancel.className = 'btn-sub'; cancel.textContent = 'やめる';
+      cancel.onclick = () => { pickMode = null; giveCard = null; render(); };
+      row.appendChild(cancel);
+      area.appendChild(row);
+      return;
+    }
+    if (pickMode) { area.innerHTML = '<div class="sub">手札からカードを1枚タップしてください</div>'; return; }
+    const row = document.createElement('div'); row.className = 'choiceRow';
+    const mk = (label, cls, fn, disabled) => { const b = document.createElement('button'); b.className = cls; b.textContent = label; b.disabled = !!disabled; b.onclick = fn; row.appendChild(b); };
+    mk('引く', 'btn-act', actDraw, state.deck.length === 0 && state.discard.length === 0);
+    mk('拾う', 'btn-act', actPickup, state.discard.length === 0);
+    mk('もらう', 'btn-act', () => { pickMode = { kind: 'take' }; render(); }, !state.players.some(p => p.id !== myId && p.hand.length > 0));
+    mk('あげる', 'btn-act', () => { pickMode = { kind: 'give' }; render(); }, me().gave || me().hand.length === 0);
+    mk('捨てる', 'btn-sub', () => { pickMode = { kind: 'discard' }; render(); }, me().hand.length === 0);
+    area.appendChild(row);
+    if (me().gave) { const d = document.createElement('div'); d.className = 'sub'; d.textContent = '「あげる」はこのラウンドでもう使いました'; area.appendChild(d); }
+    return;
+  }
+  // acted: declare or end turn
+  const win = checkWin(me().hand);
+  if (win && canDeclare(state)) {
+    const b = document.createElement('button'); b.className = 'btn-win';
+    b.textContent = '🎉 上がり！（' + win.label + '／コイン' + win.coins + '枚）';
+    b.onclick = declareWin; area.appendChild(b);
+  } else if (win && !canDeclare(state)) {
+    const d = document.createElement('div'); d.className = 'sub';
+    d.textContent = '役はできていますが、最初の1周は上がれません';
+    area.appendChild(d);
+  }
+  const e = document.createElement('button'); e.className = 'btn-main'; e.textContent = 'ターン終了';
+  e.onclick = endTurn; area.appendChild(e);
+}
+
+$('createBtn').onclick = createRoom;
+$('joinBtn').onclick = joinRoom;
+$('startBtn').onclick = startGame;
+render();
+</script>
+</body>
+</html>
