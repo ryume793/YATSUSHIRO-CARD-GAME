@@ -68,6 +68,12 @@
   .sheetHead button { width:auto; margin:0; padding:8px 14px; font-size:14px; background:#f0e6cd; color:#6b5836; }
   .pileGrid { display:flex; flex-wrap:wrap; gap:8px; }
   .pileInfo { font-size:14px; line-height:2; }
+  .pileSlide { display:flex; overflow-x:auto; padding:14px 6px 18px 14px; -webkit-overflow-scrolling:touch; scrollbar-width:thin; }
+  .pileSlide .card { flex:0 0 auto; }
+  .pileSlide .card + .card { margin-left:-34px; }
+  .pileWrap { position:relative; display:inline-block; }
+  .pileWrap .under { position:absolute; left:6px; top:-5px; transform:rotate(5deg); z-index:0; }
+  .pileWrap > .topCard { position:relative; z-index:2; }
   .overlay.hidden { display:none; }
   .oppBox { margin-bottom:10px; }
   .oppHead { display:flex; justify-content:space-between; font-size:14px; font-weight:bold; margin-bottom:2px; }
@@ -461,20 +467,28 @@ function openPile(kind) {
   const body = $('pileBody');
   body.innerHTML = '';
   if (kind === 'discard') {
-    $('pileTitle').textContent = '捨て札の中身（上が新しい順）';
+    $('pileTitle').textContent = '捨て札（新しい順・スライドで最後まで見られます）';
     if (!state.discard.length) { body.innerHTML = '<div class="pileInfo">まだ捨て札はありません。</div>'; }
     else {
-      const grid = document.createElement('div'); grid.className = 'pileGrid';
-      for (const id of [...state.discard].reverse()) grid.appendChild(cardEl(id, true));
-      body.appendChild(grid);
+      const slide = document.createElement('div'); slide.className = 'pileSlide';
+      const list = [...state.discard].reverse();
+      list.forEach((id, i) => { const c = cardEl(id, true); c.style.zIndex = list.length - i; slide.appendChild(c); });
+      body.appendChild(slide);
     }
   } else {
-    $('pileTitle').textContent = '山札の中身チェック';
+    $('pileTitle').textContent = '山札（スライドで最後まで見られます）';
+    const slide = document.createElement('div'); slide.className = 'pileSlide';
+    const shuffled = [...state.deck];
+    for (let i = shuffled.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]; }
+    shuffled.forEach((id, i) => { const b = backEl(id, true); b.style.zIndex = i + 1; slide.appendChild(b); });
+    body.appendChild(slide);
     const counts = { G: 0, R: 0, Y: 0 };
     for (const id of state.deck) counts[cardColor(id)]++;
-    body.innerHTML = '<div class="pileInfo">残り <b>' + state.deck.length + '枚</b>（順番は分かりません）<br>' +
+    const info = document.createElement('div');
+    info.innerHTML = '<div class="pileInfo">残り <b>' + state.deck.length + '枚</b>（順番は分かりません）<br>' +
       '色の内訳：🌿いぐさ ×' + counts.G + '　🍅トマト ×' + counts.R + '　🍊ばんぺいゆ ×' + counts.Y + '<br>' +
       '<span style="font-size:12px;color:#8a7a5c;">※色は全員に見えている情報から計算できます。数字は分かりません。</span></div>';
+    body.appendChild(info);
   }
   $('pileModal').classList.remove('hidden');
 }
@@ -519,14 +533,23 @@ function render() {
   const dp = $('deckPile'); dp.innerHTML = '';
   if (state.deck.length) {
     const top = state.deck[state.deck.length - 1];
+    const wrap = document.createElement('div'); wrap.className = 'pileWrap';
+    if (state.deck.length > 1) { const u = document.createElement('div'); u.className = 'card back under ' + cardColor(state.deck[state.deck.length - 2]); wrap.appendChild(u); }
     const b = document.createElement('div');
-    b.className = 'card back deckStack ' + cardColor(top);
+    b.className = 'card back deckStack topCard ' + cardColor(top);
     b.innerHTML = '<span class="pileTag">山札</span>';
-    dp.appendChild(b);
+    wrap.appendChild(b);
+    dp.appendChild(wrap);
   } else { const d = document.createElement('div'); d.className = 'card'; d.style.color = '#bbb'; d.style.display = 'flex'; d.style.alignItems = 'center'; d.style.justifyContent = 'center'; d.textContent = 'なし'; dp.appendChild(d); }
   dp.onclick = () => openPile('deck');
   const dt = $('discardTop'); dt.innerHTML = '';
-  if (state.discard.length) dt.appendChild(cardEl(state.discard[state.discard.length - 1]));
+  if (state.discard.length) {
+    const wrap = document.createElement('div'); wrap.className = 'pileWrap';
+    if (state.discard.length > 1) { const u = document.createElement('div'); u.className = 'card back under ' + cardColor(state.discard[state.discard.length - 2]); wrap.appendChild(u); }
+    const top = cardEl(state.discard[state.discard.length - 1]); top.classList.add('topCard');
+    wrap.appendChild(top);
+    dt.appendChild(wrap);
+  }
   else { const d = document.createElement('div'); d.className = 'card'; d.style.color = '#bbb'; d.style.display = 'flex'; d.style.alignItems = 'center'; d.style.justifyContent = 'center'; d.textContent = 'なし'; dt.appendChild(d); }
   dt.onclick = () => openPile('discard');
 
