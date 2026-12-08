@@ -816,10 +816,8 @@ function render() {
       const b = backEl(id); b.style.zIndex = sorted.length - i;
       if (isMyTurn() && !state.acted) {
         b.dataset.drag = 'take'; b.dataset.pid = p.id; b.dataset.cid = id;
-        if (pickMode && pickMode.kind === 'take') {
-          b.classList.add('pickable');
-          b.onclick = () => { if (!window.__dragJustEnded) actTakeCard(p.id, id); };
-        }
+        if (pickMode && pickMode.kind === 'take') b.classList.add('pickable');
+        b.onclick = () => { if (!window.__dragJustEnded) actTakeCard(p.id, id); };
       }
       hand.appendChild(b);
     });
@@ -1016,7 +1014,6 @@ document.addEventListener('pointerdown', e => {
   const el = e.target.closest ? e.target.closest('[data-drag]') : null;
   if (!el) return;
   el.style.touchAction = 'none';
-  lockScroll();
   dragCtx = { kind: el.dataset.drag, cid: el.dataset.cid, pid: el.dataset.pid, el, sx: e.clientX, sy: e.clientY, ghost: null, hi: null };
 });
 document.addEventListener('pointermove', e => {
@@ -1029,6 +1026,7 @@ document.addEventListener('pointermove', e => {
     g.style.height = dragCtx.el.offsetHeight + 'px';
     document.body.appendChild(g);
     dragCtx.ghost = g;
+    lockScroll();
   }
   if (e.cancelable) e.preventDefault();
   dragCtx.ghost.style.left = (e.clientX - dragCtx.ghost.offsetWidth / 2) + 'px';
