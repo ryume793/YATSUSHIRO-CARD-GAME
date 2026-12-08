@@ -128,6 +128,15 @@
       <button class="btn-sub" id="joinBtn">部屋に入る</button>
       <div class="err" id="homeErr"></div>
     </div>
+    <div class="panel">
+      <label>🤖 CPUと遊ぶ（1人用）</label>
+      <div class="choiceRow">
+        <button class="btn-sub" id="solo1Btn">CPU 1人</button>
+        <button class="btn-sub" id="solo2Btn">CPU 2人</button>
+        <button class="btn-sub" id="solo3Btn">CPU 3人</button>
+      </div>
+      <div class="sub" style="margin:8px 0 0;">押すとすぐに対戦が始まります</div>
+    </div>
     <div class="panel rules">
       <b>遊び方</b><br>
       手札は最初2枚。自分の番に1つだけアクションできます。<br>
@@ -180,6 +189,9 @@
       <div style="font-weight:bold;font-size:13px;margin-bottom:4px;">📜 できごと</div>
       <div class="log" id="gameLog"></div>
     </div>
+    <div id="soloBar" class="hidden" style="text-align:center;">
+      <button class="btn-sub" id="quitSoloBtn" style="width:auto;padding:9px 20px;font-size:13px;">対戦をやめる（トップへ）</button>
+    </div>
   </div>
 </div>
 
@@ -210,6 +222,8 @@ let state = null;
 let pollTimer = null;
 let pickMode = null; // {kind:'discard'|'give'} card picking in progress
 let giveCard = null;
+let solo = false;
+let cpuTimer = null;
 
 const $ = id => document.getElementById(id);
 $('nameInput').value = localStorage.getItem('ycg_name') || '';
@@ -283,6 +297,7 @@ async function fetchRoom(code) {
   return data.state;
 }
 async function saveRoom() {
+  if (solo) { render(); return; }
   state.v = (state.v || 1) + 1;
   await sb.from('card_rooms').update({ state, updated_at: new Date().toISOString() }).eq('code', roomCode);
   render();
@@ -293,7 +308,7 @@ function genCode() {
   return c;
 }
 async function createRoom() {
-  err(''); saveName();
+  err(''); saveName(); solo = false;
   const code = genCode();
   const s = newLobbyState(myId, myName());
   const { error } = await sb.from('card_rooms').insert({ code, state: s });
@@ -302,7 +317,7 @@ async function createRoom() {
   subscribe(); render();
 }
 async function joinRoom() {
-  err(''); saveName();
+  err(''); saveName(); solo = false;
   const code = ($('codeInput').value || '').trim().toUpperCase();
   if (code.length !== 4) { err('4文字のコードを入れてください'); return; }
   const s = await fetchRoom(code);
@@ -430,6 +445,136 @@ async function declareWin() {
   state.phase = 'roundEnd';
   pushLog(state, '🎉 ' + me().name + 'さんが上がり！「' + win.label + '」コイン' + award + '枚');
   await saveRoom();
+}
+
+/* ---------- solo / CPU ---------- */
+function startSolo(n) {
+  err(''); saveName();
+  solo = true; roomCode = null; pickMode = null; giveCard = null;
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  const players = [{ id: myId, name: myName(), hand: [], coins: 0, gave: false }];
+  for (let i = 1; i <= n; i++) players.push({ id: 'cpu' + i, name: 'CPU' + i, hand: [], coins: 0, gave: false, cpu: true });
+  state = { v: 1, phase: 'lobby', players, hostId: myId, deck: [], discard: [], turn: 0, turnCount: 0, round: 1, pool: TOTAL_COINS, starter: 0, acted: false, log: ['CPUとの対戦を始めます'], lastWin: null, winners: null };
+  state = dealRound(state);
+  render();
+}
+function exitSolo() {
+  solo = false; state = null; roomCode = null; pickMode = null;
+  if (cpuTimer) { clearTimeout(cpuTimer); cpuTimer = null; }
+  render();
+}
+function handScore(h) {
+  if (!h.length) return 0;
+  if (checkWin(h)) return 1000;
+  let best = 0;
+  for (const c of ['G','R','Y']) {
+    const cs = h.filter(id => cardColor(id) === c);
+    if (!cs.length) continue;
+    const sum = cs.reduce((a, id) => a + cardNum(id), 0);
+    let s = Math.min(sum, 10) * 2 + cs.length * 2;
+    if (cs.length === h.length) s += 12;
+    if (sum > 10) s -= (sum - 10) * 6;
+    best = Math.max(best, s);
+  }
+  for (let n = 1; n <= 5; n++) {
+    const cnt = ['G','R','Y'].filter(c => h.some(id => cardColor(id) === c && cardNum(id) === n)).length;
+    best = Math.max(best, cnt * 16 + n);
+  }
+  for (const c of ['G','R','Y']) {
+    if (h.filter(id => cardColor(id) === c && cardNum(id) === 5).length === 1) best = Math.max(best, 26);
+  }
+  return best;
+}
+function scheduleCpu() {
+  if (!solo || !state || state.phase !== 'playing') return;
+  const p = state.players[state.turn];
+  if (!p || !p.cpu || cpuTimer) return;
+  cpuTimer = setTimeout(() => { cpuTimer = null; cpuStep(); }, 950);
+}
+async function cpuStep() {
+  if (!solo || !state || state.phase !== 'playing') return;
+  const p = state.players[state.turn];
+  if (!p || !p.cpu) return;
+  if (!state.acted) { cpuAct(p); await saveRoom(); return; }
+  const win = checkWin(p.hand);
+  if (win && canDeclare(state)) {
+    const award = Math.min(state.pool, win.coins);
+    p.coins += award; state.pool -= award;
+    state.lastWin = { name: p.name, label: win.label, coins: award };
+    state.phase = 'roundEnd';
+    pushLog(state, '🎉 ' + p.name + 'さんが上がり！「' + win.label + '」コイン' + award + '枚');
+  } else {
+    state.turn = (state.turn + 1) % state.players.length;
+    state.turnCount += 1;
+    state.acted = false;
+  }
+  await saveRoom();
+}
+function cpuAct(p) {
+  const hand = p.hand;
+  const base = handScore(hand);
+  const gainIf = card => handScore([...hand, card]) - base;
+  if (state.discard.length) {
+    const top = state.discard[state.discard.length - 1];
+    if (gainIf(top) >= 8) {
+      p.hand.push(state.discard.pop()); state.acted = true;
+      pushLog(state, p.name + 'さんが捨て札を拾いました');
+      return;
+    }
+  }
+  let bestTake = null;
+  const capped = h => Math.min(handScore(h), 60);
+  for (const t of state.players) {
+    if (t.id === p.id) continue;
+    for (const c of ['G','R','Y']) {
+      if (!t.hand.some(id => cardColor(id) === c)) continue;
+      let avg = 0;
+      for (let n = 1; n <= 5; n++) avg += capped([...hand, c + n + '-0']) - capped(hand);
+      avg /= 5;
+      if (!bestTake || avg > bestTake.avg) bestTake = { t, c, avg };
+    }
+  }
+  if (bestTake && bestTake.avg >= 9) {
+    const options = bestTake.t.hand.filter(id => cardColor(id) === bestTake.c);
+    const c = options[Math.floor(Math.random() * options.length)];
+    bestTake.t.hand.splice(bestTake.t.hand.indexOf(c), 1);
+    p.hand.push(c); state.acted = true;
+    pushLog(state, p.name + 'さんが ' + bestTake.t.name + 'さんから ' + PRODUCTS[bestTake.c].name + ' をもらいました');
+    return;
+  }
+  let worst = null;
+  for (const id of hand) {
+    const d = handScore(hand.filter(x => x !== id)) - base;
+    if (!worst || d > worst.d) worst = { id, d };
+  }
+  if (worst && (worst.d >= 6 || (hand.length >= 6 && worst.d >= 2))) {
+    p.hand.splice(p.hand.indexOf(worst.id), 1);
+    if (!p.gave && Math.random() < 0.4) {
+      const others = state.players.filter(x => x.id !== p.id);
+      const t = others[Math.floor(Math.random() * others.length)];
+      t.hand.push(worst.id); p.gave = true; state.acted = true;
+      pushLog(state, p.name + 'さんが ' + t.name + 'さんにカードをあげました');
+    } else {
+      state.discard.push(worst.id); state.acted = true;
+      pushLog(state, p.name + 'さんが1枚捨てました');
+    }
+    return;
+  }
+  if (state.deck.length === 0 && state.discard.length) {
+    state.deck = state.discard.splice(0).reverse();
+    pushLog(state, '捨て札の山をそのまま裏返して山札にしました');
+  }
+  if (state.deck.length) {
+    p.hand.push(state.deck.pop()); state.acted = true;
+    pushLog(state, p.name + 'さんが山札から引きました');
+    return;
+  }
+  if (hand.length) {
+    const id = hand[0];
+    p.hand.splice(0, 1); state.discard.push(id); state.acted = true;
+    pushLog(state, p.name + 'さんが1枚捨てました');
+  }
+  if (!state.acted) { state.acted = true; pushLog(state, p.name + 'さんは様子を見ました'); }
 }
 
 /* ---------- rendering ---------- */
@@ -607,6 +752,8 @@ function render() {
   }
   renderActions();
   $('gameLog').innerHTML = (state.log || []).map(l => '<div>' + escapeHtml(l) + '</div>').join('');
+  $('soloBar').classList.toggle('hidden', !solo);
+  scheduleCpu();
 }
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m])); }
 
@@ -690,6 +837,10 @@ function renderActions() {
 }
 
 ['G5-0', 'R3-1', 'Y4-0'].forEach(id => $('heroCards').appendChild(cardEl(id)));
+$('solo1Btn').onclick = () => startSolo(1);
+$('solo2Btn').onclick = () => startSolo(2);
+$('solo3Btn').onclick = () => startSolo(3);
+$('quitSoloBtn').onclick = exitSolo;
 $('createBtn').onclick = createRoom;
 $('joinBtn').onclick = joinRoom;
 $('startBtn').onclick = startGame;
