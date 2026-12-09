@@ -129,9 +129,11 @@
 <body>
 <button class="soundBtn" id="soundBtn" title="サウンド ON/OFF">🔊</button>
 <div id="app">
-  <h1><span class="t1">やっちろ</span><span class="t2">カードゲーム</span></h1>
-  <div class="sub">オンライン版（2〜4人）｜ いぐさ・トマト・ばんぺいゆの出荷競争！</div>
-  <div class="sub" id="playCount" style="margin-top:2px;"></div>
+  <div id="homeHead">
+    <img src="logo-a.webp" alt="やっちろカードゲーム" style="display:block;width:min(430px,94%);margin:4px auto 2px;border-radius:26px;">
+    <div class="sub">オンライン版（2〜4人）｜ いぐさ・トマト・ばんぺいゆの出荷競争！</div>
+    <div class="sub" id="playCount" style="margin-top:2px;"></div>
+  </div>
 
   <!-- HOME -->
   <div id="screen-home">
@@ -228,7 +230,7 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 (async () => {
   try {
     const r = await sb.rpc('app_hit', { p_app: 'yatsushiro-card' });
-    if (typeof r.data === 'number') document.getElementById('playCount').textContent = '🎮 これまで ' + r.data + ' 回遊ばれました';
+    if (typeof r.data === 'number') document.getElementById('playCount').textContent = 'これまで ' + r.data + ' 回遊ばれました';
   } catch (e) {}
 })();
 
@@ -257,6 +259,7 @@ function myName() { return ($('nameInput').value || '').trim() || 'ゲスト'; }
 function saveName() { localStorage.setItem('ycg_name', myName()); }
 function show(screen) {
   ['home','lobby','game'].forEach(s => $('screen-' + s).classList.toggle('hidden', s !== screen));
+  $('homeHead').classList.toggle('hidden', screen !== 'home');
 }
 function err(msg) { $('homeErr').textContent = msg || ''; }
 
