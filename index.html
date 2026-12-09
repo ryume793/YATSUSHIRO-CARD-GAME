@@ -582,57 +582,32 @@ function handScore(h) {
   }
   return best;
 }
-/* checkWinのメモ化（CPUの思考中だけ使う） */
-let winMemo = null;
-function cw(h) {
-  if (!winMemo) return checkWin(h);
-  const k = h.slice().sort().join(',');
-  if (!winMemo.has(k)) winMemo.set(k, checkWin(h));
-  return winMemo.get(k);
+/* 相手の手札は「色と枚数」だけが見える前提で、上がりに近そうかを見た目で判断する
+   0=気配なし, 1=少し怪しい, 2=かなり怪しい */
+function visibleThreat(t) {
+  if (!canDeclare(state)) return 0;
+  const counts = { G: 0, R: 0, Y: 0 };
+  for (const id of t.hand) counts[cardColor(id)]++;
+  const cs = Object.values(counts).sort((a, b) => b - a);
+  const kinds = cs.filter(x => x > 0).length;
+  const n = t.hand.length;
+  // 同じ色だけ2〜5枚: 実測で79〜92%が「あと一手」の状態
+  if (kinds === 1 && n >= 2 && n <= 5) return 2;
+  if (cs[0] === 4 && cs[1] === 3 && kinds === 2 && n === 7) return 1;
+  if (cs[0] === 4 && kinds === 2 && n === 5) return 1;
+  if (cs[0] === 3 && cs[1] === 3 && kinds === 2 && n === 6) return 1;
+  if (cs[0] === 3 && cs[1] === 1 && n === 4) return 1;
+  return 0;
 }
-/* 上がりまでの近さ: 0=上がり形, 1=あと1枚捨てれば上がり, 2=あと1枚加われば上がり, 3=まだ遠い */
-function winDistance(h) {
-  if (h.length > 12) return 3;
-  if (cw(h)) return 0;
-  for (const id of h) {
-    const rest = h.filter(x => x !== id);
-    if (rest.length >= 2 && cw(rest)) return 1;
-  }
-  for (const c of ['G','R','Y']) for (let n = 1; n <= 5; n++) {
-    if (cw([...h, c + n + '-9'])) return 2;
-  }
-  return 3;
-}
-/* 軽量版: 0=上がり形, 1=あと1枚捨てれば上がり, 2=差し迫っていない */
-function winDistanceFast(h) {
-  if (cw(h)) return 0;
-  for (const id of h) {
-    const rest = h.filter(x => x !== id);
-    if (rest.length >= 2 && cw(rest)) return 1;
-  }
-  return 2;
-}
-/* その色のカードを1枚失うと、相手の手がどれだけ崩れるか（大きいほど崩れる） */
-function disruptionAvg(hand, color) {
-  const cards = hand.filter(id => cardColor(id) === color);
-  if (!cards.length) return -1;
-  let s = 0;
-  for (const c of cards) {
-    const rest = hand.filter(x => x !== c);
-    s += (winDistanceFast(rest) >= 2 ? 10 : 0) - Math.min(handScore(rest), 60) / 100;
-  }
-  return s / cards.length;
-}
-/* 一番上がりに近い相手を探す（宣言できる周回のみ・手番が近い相手を優先） */
+/* 一番上がりに近そうな相手を探す（手番が近い相手を優先） */
 function findThreat(p) {
-  if (!canDeclare(state)) return null;
   let best = null;
   state.players.forEach((t, idx) => {
     if (t.id === p.id) return;
-    const d = winDistance(t.hand);
-    if (d > 2) return;
+    const d = visibleThreat(t);
+    if (d === 0) return;
     const turnsAway = (idx - state.turn + state.players.length) % state.players.length;
-    if (!best || d < best.d || (d === best.d && turnsAway < best.turnsAway)) best = { t, d, turnsAway };
+    if (!best || d > best.d || (d === best.d && turnsAway < best.turnsAway)) best = { t, d, turnsAway };
   });
   return best;
 }
@@ -665,7 +640,6 @@ async function cpuStep() {
   await saveRoom();
 }
 function cpuAct(p) {
-  winMemo = new Map();
   if (state._btc === undefined || state.turnCount < state._btc) state.blocks = 0;
   state._btc = state.turnCount;
   const defendChance = () => Math.max(0.35, 0.9 - 0.15 * (state.blocks || 0));
@@ -684,23 +658,22 @@ function cpuAct(p) {
   }
   const threat = findThreat(p);
   const defensiveTake = th => {
-    let bestC = null;
-    for (const c of ['G','R','Y']) {
-      const avg = disruptionAvg(th.t.hand, c);
-      if (avg >= 0 && (!bestC || avg > bestC.avg)) bestC = { c, avg };
-    }
-    if (!bestC) return false;
-    const options = th.t.hand.filter(id => cardColor(id) === bestC.c);
-    const c = options[Math.floor(Math.random() * options.length)];
-    th.t.hand.splice(th.t.hand.indexOf(c), 1);
-    p.hand.push(c); state.acted = true; state.blocks = (state.blocks || 0) + 1;
-    pushLog(state, '🛡️ ' + p.name + 'さんが ' + th.t.name + 'さんの上がりを阻止！' + PRODUCTS[bestC.c].name + 'をもらいました');
+    // 相手が一番多く持っている色を狙う（数字は見えないので、その色からランダムに1枚）
+    const counts = { G: 0, R: 0, Y: 0 };
+    for (const id of th.t.hand) counts[cardColor(id)]++;
+    const c = ['G','R','Y'].reduce((a, b) => counts[b] > counts[a] ? b : a);
+    const options = th.t.hand.filter(id => cardColor(id) === c);
+    if (!options.length) return false;
+    const card = options[Math.floor(Math.random() * options.length)];
+    th.t.hand.splice(th.t.hand.indexOf(card), 1);
+    p.hand.push(card); state.acted = true; state.blocks = (state.blocks || 0) + 1;
+    pushLog(state, p.name + 'さんが ' + th.t.name + 'さんから ' + PRODUCTS[c].name + ' をもらいました');
     sndTake();
     queueReaction(p.id, 'take');
     if (th.t.cpu) queueReaction(th.t.id, 'taken');
     return true;
   };
-  if (threat && threat.d <= 1 && hand.length < 9 && Math.random() < defendChance() && defensiveTake(threat)) return;
+  if (threat && threat.d >= 2 && hand.length < 9 && Math.random() < defendChance() && defensiveTake(threat)) return;
   let bestTake = null;
   const capped = h => Math.min(handScore(h), 60);
   for (const t of state.players) {
@@ -724,16 +697,19 @@ function cpuAct(p) {
     if (bestTake.t.cpu) queueReaction(bestTake.t.id, 'taken');
     return;
   }
-  if (threat && threat.d === 2 && threat.turnsAway === 1 && hand.length < 9 && Math.random() < 0.6 && defensiveTake(threat)) return;
+  if (threat && threat.d === 1 && threat.turnsAway === 1 && hand.length < 9 && Math.random() < 0.6 && defensiveTake(threat)) return;
   const shed = hand.map(id => ({ id, d: handScore(hand.filter(x => x !== id)) - base })).sort((a, b) => b.d - a.d);
   const worst = shed[0];
   if (worst && (worst.d >= 6 || (hand.length >= 6 && worst.d >= 2) || hand.length >= 10)) {
-    if (threat && threat.d <= 1 && !p.gave && Math.random() < defendChance()) {
-      const blockCard = shed.map(s => s.id).find(id => winDistanceFast([...threat.t.hand, id]) >= 2);
+    if (threat && threat.d >= 2 && !p.gave && Math.random() < defendChance()) {
+      // 相手が集めていない色のカードをあげると、相手の手が崩れやすい
+      const tCounts = { G: 0, R: 0, Y: 0 };
+      for (const id of threat.t.hand) tCounts[cardColor(id)]++;
+      const blockCard = shed.map(s => s.id).find(id => tCounts[cardColor(id)] <= 1);
       if (blockCard) {
         p.hand.splice(p.hand.indexOf(blockCard), 1);
         threat.t.hand.push(blockCard); p.gave = true; state.acted = true; state.blocks = (state.blocks || 0) + 1;
-        pushLog(state, '🛡️ ' + p.name + 'さんが ' + threat.t.name + 'さんの上がりを阻止！カードをあげました');
+        pushLog(state, p.name + 'さんが ' + threat.t.name + 'さんにカードをあげました');
         sndGive();
         queueReaction(p.id, 'give');
         if (threat.t.cpu) queueReaction(threat.t.id, 'gift');
@@ -751,7 +727,15 @@ function cpuAct(p) {
       queueReaction(p.id, 'give');
       if (t.cpu) queueReaction(t.id, 'gift');
     } else {
-      const safe = shed.map(s => s.id).find(id => !state.players.some(x => x.id !== p.id && cw([...x.hand, id])));
+      // 誰かが3枚以上集めている色は、なるべく捨て札に出さない
+      const hotColors = new Set();
+      for (const x of state.players) {
+        if (x.id === p.id) continue;
+        const cc = { G: 0, R: 0, Y: 0 };
+        for (const id of x.hand) cc[cardColor(id)]++;
+        for (const c of ['G','R','Y']) if (cc[c] >= 3) hotColors.add(c);
+      }
+      const safe = shed.map(s => s.id).find(id => !hotColors.has(cardColor(id)));
       const id = safe || worst.id;
       p.hand.splice(p.hand.indexOf(id), 1);
       state.discard.push(id); state.acted = true;
