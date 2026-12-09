@@ -131,6 +131,7 @@
 <div id="app">
   <h1><span class="t1">やっちろ</span><span class="t2">カードゲーム</span></h1>
   <div class="sub">オンライン版（2〜4人）｜ いぐさ・トマト・ばんぺいゆの出荷競争！</div>
+  <div class="sub" id="playCount" style="margin-top:2px;"></div>
 
   <!-- HOME -->
   <div id="screen-home">
@@ -224,6 +225,12 @@
 const SUPABASE_URL = 'https://dyclzavipuynrpaqaxje.supabase.co';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR5Y2x6YXZpcHV5bnJwYXFheGplIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYzODk2NzIsImV4cCI6MjExMTk2NTY3Mn0.GwrsPCGrNlZVSmiT2WVqwu2qpRjnQ5J7ogKU0xf4stQ';
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+(async () => {
+  try {
+    const r = await sb.rpc('app_hit', { p_app: 'yatsushiro-card' });
+    if (typeof r.data === 'number') document.getElementById('playCount').textContent = '🎮 これまで ' + r.data + ' 回遊ばれました';
+  } catch (e) {}
+})();
 
 const PRODUCTS = {
   G: { name: 'いぐさ', emoji: '🌿' },
