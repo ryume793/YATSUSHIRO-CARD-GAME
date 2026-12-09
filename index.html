@@ -98,7 +98,13 @@
   .pileWrap .under { position:absolute; left:6px; top:-5px; transform:rotate(5deg); z-index:0; }
   .pileWrap > .topCard { position:relative; z-index:2; }
   .overlay.hidden { display:none; }
-  .oppBox { margin-bottom:10px; }
+  .oppBox { margin-bottom:10px; position:relative; }
+  .tag.persona { background:#7a9e43; }
+  .reactBubble { position:absolute; top:-8px; right:2px; width:46px; height:46px; background:#fff; border:2.5px solid #f08300; border-radius:50%; box-shadow:0 3px 8px rgba(120,70,0,.3); display:flex; align-items:center; justify-content:center; z-index:30; pointer-events:none; animation:rpop 1.5s ease forwards; }
+  .reactBubble svg { width:38px; height:38px; }
+  .reactBubble.big { width:58px; height:58px; top:-14px; }
+  .reactBubble.big svg { width:48px; height:48px; }
+  @keyframes rpop { 0% { transform:scale(0); opacity:1; } 12% { transform:scale(1.25); opacity:1; } 22% { transform:scale(1); } 80% { opacity:1; } 100% { opacity:0; transform:scale(.92) translateY(-4px); } }
   .oppHead { display:flex; justify-content:space-between; font-size:14px; font-weight:bold; margin-bottom:2px; }
   .pileRow { display:flex; gap:14px; justify-content:center; align-items:flex-start; text-align:center; }
   .pileLabel { font-size:12px; color:#8a7a5c; margin-top:4px; }
@@ -467,6 +473,7 @@ async function actTake(targetId, color) {
   state.acted = true; pickMode = null;
   pushLog(state, me().name + 'さんが ' + t.name + 'さんから ' + PRODUCTS[color].name + ' をもらいました');
   sndTake();
+  if (t.cpu) queueReaction(t.id, 'taken');
   await saveRoom();
 }
 async function actGive(targetId) {
@@ -480,6 +487,7 @@ async function actGive(targetId) {
   state.acted = true; pickMode = null; giveCard = null;
   pushLog(state, me().name + 'さんが ' + t.name + 'さんにカードをあげました');
   sndGive();
+  if (t.cpu) queueReaction(t.id, 'gift');
   await saveRoom();
 }
 async function actTakeCard(targetId, cardId) {
@@ -493,6 +501,7 @@ async function actTakeCard(targetId, cardId) {
   state.acted = true; pickMode = null;
   pushLog(state, me().name + 'さんが ' + t.name + 'さんから ' + PRODUCTS[cardColor(cardId)].name + ' をもらいました');
   sndTake();
+  if (t.cpu) queueReaction(t.id, 'taken');
   await saveRoom();
 }
 async function actGiveDirect(cardId, targetId) {
@@ -507,6 +516,7 @@ async function actGiveDirect(cardId, targetId) {
   state.acted = true; pickMode = null; giveCard = null;
   pushLog(state, me().name + 'さんが ' + t.name + 'さんにカードをあげました');
   sndGive();
+  if (t.cpu) queueReaction(t.id, 'gift');
   await saveRoom();
 }
 async function endTurn() {
@@ -526,6 +536,7 @@ async function declareWin() {
   state.lastWin = { name: me().name, label: win.label, coins: award, winnerId: myId };
   state.phase = 'roundEnd';
   sndWin();
+  state.players.forEach(x => { if (x.cpu) queueReaction(x.id, 'lose'); });
   pushLog(state, '🎉 ' + me().name + 'さんが上がり！「' + win.label + '」コイン' + award + '枚');
   await saveRoom();
 }
@@ -536,7 +547,8 @@ function startSolo(n) {
   solo = true; roomCode = null; pickMode = null; giveCard = null;
   if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
   const players = [{ id: myId, name: myName(), hand: [], coins: 0, gave: false }];
-  for (let i = 1; i <= n; i++) players.push({ id: 'cpu' + i, name: 'CPU' + i, hand: [], coins: 0, gave: false, cpu: true });
+  const personas = shuffle(['poker', 'hot', 'calm']);
+  for (let i = 1; i <= n; i++) players.push({ id: 'cpu' + i, name: 'CPU' + i, hand: [], coins: 0, gave: false, cpu: true, persona: personas[(i - 1) % personas.length] });
   state = { v: 1, phase: 'lobby', players, hostId: myId, deck: [], discard: [], turn: 0, turnCount: 0, round: 1, pool: TOTAL_COINS, starter: 0, acted: false, log: ['CPUとの対戦を始めます'], lastWin: null, winners: null };
   state = dealRound(state);
   sndDeal();
@@ -587,6 +599,8 @@ async function cpuStep() {
     state.lastWin = { name: p.name, label: win.label, coins: award, winnerId: p.id };
     state.phase = 'roundEnd';
     sndWin();
+    queueReaction(p.id, 'win');
+    state.players.forEach(x => { if (x.cpu && x.id !== p.id) queueReaction(x.id, 'lose'); });
     pushLog(state, '🎉 ' + p.name + 'さんが上がり！「' + win.label + '」コイン' + award + '枚');
   } else {
     state.turn = (state.turn + 1) % state.players.length;
@@ -605,6 +619,7 @@ function cpuAct(p) {
       p.hand.push(state.discard.pop()); state.acted = true;
       pushLog(state, p.name + 'さんが捨て札を拾いました');
       sndPickup();
+      queueReaction(p.id, 'good');
       return;
     }
   }
@@ -627,6 +642,8 @@ function cpuAct(p) {
     p.hand.push(c); state.acted = true;
     pushLog(state, p.name + 'さんが ' + bestTake.t.name + 'さんから ' + PRODUCTS[bestTake.c].name + ' をもらいました');
     sndTake();
+    queueReaction(p.id, 'take');
+    if (bestTake.t.cpu) queueReaction(bestTake.t.id, 'taken');
     return;
   }
   let worst = null;
@@ -642,10 +659,13 @@ function cpuAct(p) {
       t.hand.push(worst.id); p.gave = true; state.acted = true;
       pushLog(state, p.name + 'さんが ' + t.name + 'さんにカードをあげました');
       sndGive();
+      queueReaction(p.id, 'give');
+      if (t.cpu) queueReaction(t.id, 'gift');
     } else {
       state.discard.push(worst.id); state.acted = true;
       pushLog(state, p.name + 'さんが1枚捨てました');
       sndDiscard();
+      queueReaction(p.id, 'think');
     }
     return;
   }
@@ -654,7 +674,9 @@ function cpuAct(p) {
     pushLog(state, '捨て札の山をそのまま裏返して山札にしました');
   }
   if (state.deck.length) {
+    const drawnCard = state.deck[state.deck.length - 1];
     p.hand.push(state.deck.pop()); state.acted = true;
+    if (gainIf(drawnCard) >= 10) queueReaction(p.id, 'good');
     pushLog(state, p.name + 'さんが山札から引きました');
     sndDraw();
     return;
@@ -666,6 +688,86 @@ function cpuAct(p) {
       sndDiscard();
   }
   if (!state.acted) { state.acted = true; pushLog(state, p.name + 'さんは様子を見ました'); }
+}
+
+/* ---------- CPUリアクション ---------- */
+const PERSONA_LABEL = { poker: 'ポーカーフェイス', hot: '激情型', calm: 'のんびり型' };
+const pendingReactions = [];
+function faceSVG(k) {
+  const base = k === 'fear'
+    ? '<circle cx="24" cy="24" r="21" fill="#eef4ff" stroke="#9db8dd" stroke-width="2"/><path d="M4.5 18 a21 21 0 0 1 39 0 l0 2 a21 10 0 0 0 -39 0 z" fill="#bcd2f2" opacity=".65"/>'
+    : '<circle cx="24" cy="24" r="21" fill="#ffd94d" stroke="#dfa92c" stroke-width="2"/>';
+  const F = {
+    cool: '<rect x="5.5" y="16.5" width="37" height="9.5" rx="4.7" fill="#333"/><path d="M10 31 q14 10 28 0" stroke="#8a5a12" stroke-width="2.6" fill="none" stroke-linecap="round"/>',
+    love: '<path d="M0 3.5 C-5.5 -2.5 -13 2 0 11 C13 2 5.5 -2.5 0 3.5z" transform="translate(16 13.5) scale(.82)" fill="#f0567a"/><path d="M0 3.5 C-5.5 -2.5 -13 2 0 11 C13 2 5.5 -2.5 0 3.5z" transform="translate(32 13.5) scale(.82)" fill="#f0567a"/><path d="M16.5 30.5 q7.5 6.5 15 0" stroke="#8a5a12" stroke-width="2.6" fill="none" stroke-linecap="round"/>',
+    kiss: '<path d="M10.5 22 q5 -5.5 10.5 0" stroke="#8a5a12" stroke-width="2.4" fill="none" stroke-linecap="round"/><path d="M27 22 q5 -5.5 10.5 0" stroke="#8a5a12" stroke-width="2.4" fill="none" stroke-linecap="round"/><circle cx="24" cy="31.5" r="2.7" fill="none" stroke="#d3546e" stroke-width="2.2"/>',
+    think: '<path d="M10.5 14.5 l10 -2" stroke="#8a5a12" stroke-width="2.2" stroke-linecap="round"/><circle cx="32" cy="22" r="7" fill="none" stroke="#7d8a99" stroke-width="1.8"/><path d="M36.5 27.5 l2.5 6" stroke="#7d8a99" stroke-width="1.6"/><circle cx="15.5" cy="21.5" r="2.1" fill="#333"/><circle cx="32" cy="22" r="2" fill="#333"/><path d="M18 33.5 h11" stroke="#8a5a12" stroke-width="2.4" stroke-linecap="round"/>',
+    sweat: '<path d="M10.5 22.5 q5 4 10.5 0" stroke="#8a5a12" stroke-width="2.4" fill="none" stroke-linecap="round"/><path d="M27 22.5 q5 4 10.5 0" stroke="#8a5a12" stroke-width="2.4" fill="none" stroke-linecap="round"/><path d="M16.5 34.5 q7.5 -5.5 15 0" stroke="#8a5a12" stroke-width="2.4" fill="none" stroke-linecap="round"/><path d="M40.5 5.5 c3 4.6 4.6 7.2 4.6 9.7 a4.6 4.6 0 1 1 -9.2 0 c0 -2.5 1.6 -5.1 4.6 -9.7z" fill="#57b6e8"/>',
+    strain: '<path d="M10.5 17.5 l9.5 8.5 M20 17.5 l-9.5 8.5" stroke="#8a5a12" stroke-width="2.4" stroke-linecap="round"/><path d="M28 17.5 l9.5 8.5 M37.5 17.5 l-9.5 8.5" stroke="#8a5a12" stroke-width="2.4" stroke-linecap="round"/><path d="M13.5 34 q3.4 -3.4 6.8 0 q3.4 3.4 6.8 0 q3.4 -3.4 6.9 0" stroke="#8a5a12" stroke-width="2.3" fill="none" stroke-linecap="round"/>',
+    plead: '<path d="M11 14.5 q5 -3.5 9.5 -1" stroke="#8a5a12" stroke-width="2.1" fill="none" stroke-linecap="round"/><path d="M28 13.5 q4.5 -2.5 9.5 1" stroke="#8a5a12" stroke-width="2.1" fill="none" stroke-linecap="round"/><circle cx="16" cy="22" r="4.4" fill="#333"/><circle cx="32" cy="22" r="4.4" fill="#333"/><circle cx="14.6" cy="20.2" r="1.6" fill="#fff"/><circle cx="30.6" cy="20.2" r="1.6" fill="#fff"/><circle cx="17.5" cy="23.8" r=".95" fill="#fff"/><circle cx="33.5" cy="23.8" r=".95" fill="#fff"/><path d="M20 32.5 q2 -2.6 4 0 q2 2.6 4 0" stroke="#8a5a12" stroke-width="2.1" fill="none" stroke-linecap="round"/>',
+    cry: '<path d="M10.5 15.5 l9.5 3" stroke="#8a5a12" stroke-width="2.2" stroke-linecap="round"/><path d="M37.5 15.5 l-9.5 3" stroke="#8a5a12" stroke-width="2.2" stroke-linecap="round"/><path d="M10.5 23 q5 3.5 10.5 0" stroke="#8a5a12" stroke-width="2.4" fill="none" stroke-linecap="round"/><path d="M27 23 q5 3.5 10.5 0" stroke="#8a5a12" stroke-width="2.4" fill="none" stroke-linecap="round"/><ellipse cx="24" cy="33.5" rx="3.4" ry="2.5" fill="#8a5a12"/><path d="M8.5 25.5 c2 3 3 4.7 3 6.3 a3 3 0 1 1 -6 0 c0 -1.6 1 -3.3 3 -6.3z" fill="#57b6e8"/>',
+    flush: '<circle cx="16" cy="21" r="4.7" fill="#fff" stroke="#caa22a" stroke-width="1.6"/><circle cx="32" cy="21" r="4.7" fill="#fff" stroke="#caa22a" stroke-width="1.6"/><circle cx="16" cy="21.5" r="2" fill="#333"/><circle cx="32" cy="21.5" r="2" fill="#333"/><ellipse cx="10" cy="29" rx="3.6" ry="2.1" fill="#ff9d9d" opacity=".85"/><ellipse cx="38" cy="29" rx="3.6" ry="2.1" fill="#ff9d9d" opacity=".85"/><circle cx="24" cy="32" r="2.3" fill="none" stroke="#8a5a12" stroke-width="2.1"/>',
+    surprise: '<path d="M10.5 14.5 q5 -3.5 10.5 0" stroke="#8a5a12" stroke-width="2.2" fill="none" stroke-linecap="round"/><path d="M27 14.5 q5 -3.5 10.5 0" stroke="#8a5a12" stroke-width="2.2" fill="none" stroke-linecap="round"/><circle cx="16" cy="21.5" r="2.1" fill="#333"/><circle cx="32" cy="21.5" r="2.1" fill="#333"/><circle cx="24" cy="32" r="3.7" fill="#8a5a12"/>',
+    fear: '<path d="M11 15.5 q4.5 -4 9 0" stroke="#5a7396" stroke-width="2.2" fill="none" stroke-linecap="round"/><path d="M28 15.5 q4.5 -4 9 0" stroke="#5a7396" stroke-width="2.2" fill="none" stroke-linecap="round"/><circle cx="16" cy="22" r="2.2" fill="#33506e"/><circle cx="32" cy="22" r="2.2" fill="#33506e"/><path d="M16.5 33.5 q2.5 -2.8 5 0 q2.5 2.8 5 0 q2.5 -2.8 5 0" stroke="#5a7396" stroke-width="2.1" fill="none" stroke-linecap="round"/><path d="M6 8.5 c1.7 2.6 2.6 4 2.6 5.4 a2.6 2.6 0 1 1 -5.2 0 c0 -1.4 .9 -2.8 2.6 -5.4z" fill="#57b6e8"/><path d="M42 8.5 c1.7 2.6 2.6 4 2.6 5.4 a2.6 2.6 0 1 1 -5.2 0 c0 -1.4 .9 -2.8 2.6 -5.4z" fill="#57b6e8"/>',
+    blank: '<path d="M12 21.5 h8.5 M27.5 21.5 h8.5" stroke="#8a5a12" stroke-width="2.4" stroke-linecap="round"/><path d="M17.5 32 h13" stroke="#8a5a12" stroke-width="2.4" stroke-linecap="round"/>',
+    poker: '<circle cx="16" cy="21.5" r="2.1" fill="#333"/><circle cx="32" cy="21.5" r="2.1" fill="#333"/>'
+  };
+  return '<svg viewBox="0 0 48 48">' + base + (F[k] || F.blank) + '</svg>';
+}
+function pickFace(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+function decideReaction(persona, event) {
+  const R = Math.random();
+  if (persona === 'poker') {
+    if (event === 'win') return R < 0.85 ? { face: 'cool', cat: 'cool' } : null;
+    if (R > 0.22) return null;
+    const map = { good: 'poker', take: 'poker', taken: 'poker', give: 'blank', gift: 'poker', lose: 'blank', think: 'poker' };
+    return map[event] ? { face: map[event], cat: 'flat' } : null;
+  }
+  if (persona === 'hot') {
+    if (event === 'think') return R < 0.35 ? { face: 'think', cat: 'think', big: true } : null;
+    if (R > 0.95) return null;
+    const map = { good: ['love', 'cool'], take: ['cool', 'love'], taken: ['fear', 'cry'], give: ['strain'], gift: ['love'], win: ['love', 'cool'], lose: ['cry', 'fear'] };
+    const cats = { good: 'happy', take: 'cool', taken: 'shock', give: 'sad', gift: 'happy', win: 'happy', lose: 'sad' };
+    return map[event] ? { face: pickFace(map[event]), cat: cats[event], big: true } : null;
+  }
+  if (event === 'think') return R < 0.18 ? { face: 'think', cat: 'think' } : null;
+  if (R > 0.65) return null;
+  const map = { good: ['kiss', 'love'], take: ['kiss'], taken: ['sweat'], give: ['sweat'], gift: ['kiss'], win: ['love'], lose: ['flush', 'sweat'] };
+  const cats = { good: 'happy', take: 'happy', taken: 'sad', give: 'sad', gift: 'happy', win: 'happy', lose: 'shock' };
+  return map[event] ? { face: pickFace(map[event]), cat: cats[event] } : null;
+}
+function queueReaction(pid, event) {
+  if (!state) return;
+  const p = state.players.find(x => x.id === pid);
+  if (!p || !p.cpu) return;
+  const r = decideReaction(p.persona || 'calm', event);
+  if (r) pendingReactions.push({ pid, face: r.face, cat: r.cat, big: !!r.big });
+}
+function flushReactions() {
+  if (!pendingReactions.length) return;
+  const list = pendingReactions.splice(0);
+  list.forEach((r, i) => {
+    showReaction(r.pid, r.face, r.big);
+    if (r.cat) setTimeout(() => sndReact(r.cat), i * 110);
+  });
+}
+function showReaction(pid, face, big) {
+  const box = document.querySelector('.oppBox[data-drop-pid="' + pid + '"]');
+  if (!box) return;
+  box.querySelectorAll('.reactBubble').forEach(b => b.remove());
+  const b = document.createElement('div');
+  b.className = 'reactBubble' + (big ? ' big' : '');
+  b.innerHTML = faceSVG(face);
+  box.appendChild(b);
+  setTimeout(() => b.remove(), 1550);
+}
+function sndReact(cat) {
+  if (cat === 'happy') { tone(740, 0, 0.09, 'triangle', 0.13); tone(988, 0.07, 0.15, 'triangle', 0.13); }
+  else if (cat === 'sad') { tone(392, 0, 0.12, 'sine', 0.13, 330); tone(262, 0.1, 0.18, 'sine', 0.11); }
+  else if (cat === 'shock') { tone(1175, 0, 0.07, 'square', 0.07); tone(1568, 0.05, 0.1, 'square', 0.06); }
+  else if (cat === 'cool') { tone(330, 0, 0.09, 'triangle', 0.12); tone(415, 0.1, 0.13, 'triangle', 0.11); }
+  else if (cat === 'think') { tone(440, 0, 0.07, 'sine', 0.08); tone(440, 0.13, 0.07, 'sine', 0.08); }
+  else { tone(520, 0, 0.06, 'sine', 0.06); }
 }
 
 /* ---------- rendering ---------- */
@@ -814,7 +916,7 @@ function render() {
     box.dataset.dropPid = p.id;
     const winnerOpen = (state.phase === 'roundEnd' || state.phase === 'gameEnd') && state.lastWin && state.lastWin.winnerId === p.id;
     const head = document.createElement('div'); head.className = 'oppHead';
-    head.innerHTML = '<span>' + escapeHtml(p.name) + (state.phase === 'playing' && idx === state.turn ? '<span class="tag turn">番</span>' : '') + (winnerOpen ? '<span class="tag">🏆 上がり手札</span>' : '') + '</span><span class="coins">🪙×' + p.coins + '</span>';
+    head.innerHTML = '<span>' + escapeHtml(p.name) + (p.cpu && p.persona ? '<span class="tag persona">' + PERSONA_LABEL[p.persona] + '</span>' : '') + (state.phase === 'playing' && idx === state.turn ? '<span class="tag turn">番</span>' : '') + (winnerOpen ? '<span class="tag">🏆 上がり手札</span>' : '') + '</span><span class="coins">🪙×' + p.coins + '</span>';
     box.appendChild(head);
     const hand = document.createElement('div'); hand.className = 'hand' + (p.hand.length >= 5 ? ' fanS' : '');
     const sorted = [...p.hand].sort((a, b) => cardColor(a) === cardColor(b) ? cardNum(a) - cardNum(b) : cardColor(a) < cardColor(b) ? -1 : 1);
@@ -856,6 +958,7 @@ function render() {
   renderActions();
   $('gameLog').innerHTML = (state.log || []).map(l => '<div>' + escapeHtml(l) + '</div>').join('');
   $('soloBar').classList.toggle('hidden', !solo);
+  flushReactions();
   scheduleCpu();
 }
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m])); }
