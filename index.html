@@ -241,6 +241,7 @@ let pickMode = null; // {kind:'discard'|'give'} card picking in progress
 let giveCard = null;
 let solo = false;
 let cpuTimer = null;
+let autoTurnTimer = null, autoTurnKey = null;
 
 const $ = id => document.getElementById(id);
 $('nameInput').value = localStorage.getItem('ycg_name') || '';
@@ -548,7 +549,7 @@ function startSolo(n) {
   if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
   const players = [{ id: myId, name: myName(), hand: [], coins: 0, gave: false }];
   const personas = shuffle(['poker', 'hot', 'calm']);
-  for (let i = 1; i <= n; i++) players.push({ id: 'cpu' + i, name: 'CPU' + i, hand: [], coins: 0, gave: false, cpu: true, persona: personas[(i - 1) % personas.length] });
+  for (let i = 1; i <= n; i++) { const ps = personas[(i - 1) % personas.length]; players.push({ id: 'cpu' + i, name: CHAR_NAME[ps], hand: [], coins: 0, gave: false, cpu: true, persona: ps }); }
   state = { v: 1, phase: 'lobby', players, hostId: myId, deck: [], discard: [], turn: 0, turnCount: 0, round: 1, pool: TOTAL_COINS, starter: 0, acted: false, log: ['CPUとの対戦を始めます'], lastWin: null, winners: null };
   state = dealRound(state);
   sndDeal();
@@ -692,6 +693,7 @@ function cpuAct(p) {
 
 /* ---------- CPUリアクション ---------- */
 const PERSONA_LABEL = { poker: 'ポーカーフェイス', hot: '激情型', calm: 'のんびり型' };
+const CHAR_NAME = { poker: 'そういちろう', hot: 'とまたろう', calm: 'ぺいた' };
 const pendingReactions = [];
 function faceSVG(k) {
   const base = k === 'fear'
@@ -877,7 +879,7 @@ function render() {
     banner.textContent = '🎉 ' + state.lastWin.name + 'さんの上がり！「' + state.lastWin.label + '」でコイン' + state.lastWin.coins + '枚';
   } else if (isMyTurn()) {
     banner.className = 'banner myturn';
-    banner.textContent = state.acted ? 'あなたの番です（上がりか、ターン終了をどうぞ）' : 'あなたの番です！アクションを1つ選んでね';
+    banner.textContent = state.acted ? 'あなたの番です（上がれる時は「上がり！」を押してね）' : 'あなたの番です！アクションを1つ選んでね';
   } else {
     banner.className = 'banner wait';
     banner.textContent = cur ? cur.name + 'さんの番です…' : '…';
@@ -1020,19 +1022,32 @@ function renderActions() {
     if (me().gave) { const d = document.createElement('div'); d.className = 'sub'; d.textContent = '「あげる」はこのラウンドでもう使いました'; area.appendChild(d); }
     return;
   }
-  // acted: declare or end turn
+  // acted: declarable -> wait for the player; otherwise auto-advance
   const win = checkWin(me().hand);
   if (win && canDeclare(state)) {
+    if (autoTurnTimer) { clearTimeout(autoTurnTimer); autoTurnTimer = null; }
     const b = document.createElement('button'); b.className = 'btn-win';
     b.textContent = '🎉 上がり！（' + win.label + '／コイン' + win.coins + '枚）';
     b.onclick = declareWin; area.appendChild(b);
-  } else if (win && !canDeclare(state)) {
+    const e = document.createElement('button'); e.className = 'btn-sub'; e.textContent = 'パス（上がらない）';
+    e.onclick = endTurn; area.appendChild(e);
+    return;
+  }
+  if (win && !canDeclare(state)) {
     const d = document.createElement('div'); d.className = 'sub';
     d.textContent = '役はできていますが、最初の1周は上がれません';
     area.appendChild(d);
+  } else {
+    const d = document.createElement('div'); d.className = 'sub';
+    d.textContent = 'まもなく次の人の番になります…';
+    area.appendChild(d);
   }
-  const e = document.createElement('button'); e.className = 'btn-main'; e.textContent = 'ターン終了';
-  e.onclick = endTurn; area.appendChild(e);
+  const key = state.round + ':' + state.turnCount + ':' + state.turn;
+  if (autoTurnKey !== key) {
+    autoTurnKey = key;
+    if (autoTurnTimer) clearTimeout(autoTurnTimer);
+    autoTurnTimer = setTimeout(() => { autoTurnTimer = null; if (state && state.phase === 'playing' && isMyTurn() && state.acted) endTurn(); }, 900);
+  }
 }
 
 /* ---------- sound (synth SE + BGM) ---------- */
