@@ -143,7 +143,7 @@
       <input type="text" id="nameInput" maxlength="10" placeholder="例：うめだ">
       <button class="btn-main" id="createBtn">部屋を作る</button>
       <label style="margin-top:16px;">部屋コードで参加</label>
-      <input type="text" id="codeInput" maxlength="4" placeholder="4文字のコード">
+      <input type="text" id="codeInput" maxlength="3" inputmode="numeric" placeholder="3桁の数字">
       <button class="btn-sub" id="joinBtn">部屋に入る</button>
       <div class="err" id="homeErr"></div>
     </div>
@@ -368,23 +368,25 @@ async function saveRoom() {
   render();
 }
 function genCode() {
-  const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-  let c = ''; for (let i = 0; i < 4; i++) c += chars[Math.floor(Math.random() * chars.length)];
-  return c;
+  return String(100 + Math.floor(Math.random() * 900));
 }
 async function createRoom() {
   err(''); saveName(); solo = false;
-  const code = genCode();
   const s = newLobbyState(myId, myName());
-  const { error } = await sb.from('card_rooms').insert({ code, state: s });
-  if (error) { err('部屋を作れませんでした。もう一度試してください'); return; }
+  let code = null;
+  for (let i = 0; i < 8 && !code; i++) {
+    const c = genCode();
+    const { error } = await sb.from('card_rooms').insert({ code: c, state: s });
+    if (!error) code = c;
+  }
+  if (!code) { err('部屋を作れませんでした。もう一度試してください'); return; }
   roomCode = code; state = s;
   subscribe(); render();
 }
 async function joinRoom() {
   err(''); saveName(); solo = false;
   const code = ($('codeInput').value || '').trim().toUpperCase();
-  if (code.length !== 4) { err('4文字のコードを入れてください'); return; }
+  if (!/^\d{3}$/.test(code)) { err('3桁の数字を入れてください'); return; }
   const s = await fetchRoom(code);
   if (!s) { err('そのコードの部屋が見つかりません'); return; }
   if (!s.players.some(p => p.id === myId)) {
