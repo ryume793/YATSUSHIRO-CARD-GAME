@@ -117,6 +117,8 @@
   .choiceRow { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
   .choiceRow button { width:auto; flex:1; min-width:100px; margin-top:0; }
   .err { color:#c0392b; font-size:13px; min-height:18px; text-align:center; }
+  .inviteBanner { background:#e8f6e3; border:2px solid #57ad38; border-radius:12px; padding:10px 12px; font-size:14px; font-weight:bold; text-align:center; margin-bottom:10px; line-height:1.6; }
+  .inviteLink { word-break:break-all; font-size:12px; color:#b35c14; background:#fff6da; border:1.5px dashed #e8b23a; border-radius:10px; padding:8px; text-align:center; margin-top:6px; }
   .rules { font-size:12.5px; line-height:1.8; color:#6b5836; }
   .hidden { display:none; }
   .pool { text-align:center; font-size:15px; }
@@ -139,6 +141,7 @@
   <div id="screen-home">
     <div class="hero" id="heroCards"></div>
     <div class="panel">
+      <div class="inviteBanner hidden" id="inviteBanner"></div>
       <label>あなたの名前</label>
       <input type="text" id="nameInput" maxlength="10" placeholder="例：うめだ">
       <button class="btn-main" id="createBtn">部屋を作る</button>
@@ -183,11 +186,20 @@
   <!-- LOBBY -->
   <div id="screen-lobby" class="hidden">
     <div class="panel">
-      <div style="text-align:center;font-size:13px;color:#8a7a5c;">部屋コード（友だちに教えてね）</div>
+      <div id="lobbyHost" style="text-align:center;font-size:17px;font-weight:bold;"></div>
+      <div style="text-align:center;font-size:13px;color:#8a7a5c;margin-top:4px;">部屋コード（友だちに教えてね）</div>
       <div class="code" id="lobbyCode">----</div>
-      <div id="lobbyPlayers"></div>
+      <div class="inviteLink" id="inviteLinkText"></div>
+      <div class="choiceRow">
+        <button class="btn-sub" id="copyInviteBtn">🔗 招待リンクをコピー</button>
+        <button class="btn-sub" id="shareInviteBtn">📤 招待リンクを送る</button>
+      </div>
+      <div class="sub" style="margin-top:6px;">リンクを開いた人は、名前を入れるだけでこの部屋に入れます</div>
+      <div id="lobbyPlayers" style="margin-top:8px;"></div>
       <button class="btn-main hidden" id="startBtn">ゲームスタート！</button>
       <div class="sub" id="lobbyWait" style="margin-top:10px;">ホストがスタートするのを待っています…</div>
+      <button class="btn-sub" id="leaveLobbyBtn">退室する</button>
+      <div class="sub" style="margin-top:6px;">部屋は15分使われないと期限切れになります（待っている間は自動で延命します）</div>
     </div>
   </div>
 
@@ -255,6 +267,13 @@ if (!myId) { myId = 'p' + Math.random().toString(36).slice(2, 10); localStorage.
 let roomCode = null;
 let state = null;
 let pollTimer = null;
+let heartbeatTimer = null;
+let roomChannel = null;
+let roomBusy = false; // 部屋作成/入室の二重タップ防止（孤児部屋・二重入室の防止）
+let leavingRoom = false; // 自分から退室中（自分の退室の反映を期限切れと誤判定しない）
+/* 部屋の有効期限：無操作15分で無効化。待機/対戦中はハートビート（60秒ごと）で延命する */
+const ROOM_TTL_MS = 15 * 60 * 1000;
+const HEARTBEAT_MS = 60 * 1000;
 let pickMode = null; // {kind:'discard'|'give'} card picking in progress
 let giveCard = null;
 let solo = false;
@@ -288,6 +307,7 @@ function newLobbyState(hostId, hostName) {
     players: [{ id: hostId, name: hostName, hand: [], coins: 0, gave: false }],
     hostId, deck: [], discard: [], turn: 0, turnCount: 0, round: 1,
     pool: TOTAL_COINS, starter: 0, acted: false, log: ['部屋が作られました'], lastWin: null, winners: null,
+    lastActive: Date.now(),
   };
 }
 function dealRound(s) {
@@ -364,15 +384,65 @@ function checkWin(hand) {
 }
 function canDeclare(s) { return s.turnCount >= s.players.length; }
 
-/* ---------- room ops ---------- */
-async function fetchRoom(code) {
-  const { data, error } = await sb.from('card_rooms').select('state').eq('code', code).single();
-  if (error) return null;
-  return data.state;
+/* ---------- room ops ----------
+   方式：Supabaseテーブル card_rooms（code / state(jsonb) / updated_at）＋Realtime購読＋4秒ポーリング。
+   期限は既存の updated_at 列と state.lastActive の新しい方で判定する（スキーマ変更なし）。 */
+async function fetchRoomRow(code) {
+  const { data, error } = await sb.from('card_rooms').select('state, updated_at').eq('code', code).single();
+  if (error || !data) return null;
+  return data;
+}
+function roomLastActive(row) {
+  if (!row) return 0;
+  const col = row.updated_at ? Date.parse(row.updated_at) : 0;
+  const st = (row.state && row.state.lastActive) || 0;
+  return Math.max(isNaN(col) ? 0 : col, st);
+}
+function isRoomExpired(row, now) {
+  const t = roomLastActive(row);
+  if (!t) return true; // 最終操作時刻が分からない古い部屋は期限切れ扱い
+  return (now || Date.now()) - t >= ROOM_TTL_MS;
+}
+function canReuseRoom(row, now) {
+  // 作成時のコード衝突：期限切れ、または閉じられた部屋は上書きして再利用できる
+  return !!row && (isRoomExpired(row, now) || (row.state && row.state.phase === 'closed'));
+}
+function joinBlockReason(row, id, now) {
+  // 入室できない理由を返す（入室できる場合は null）。期限切れを満員/ゲーム中より優先する
+  if (!row || !row.state) return 'notfound';
+  if (isRoomExpired(row, now)) return 'expired';
+  const s = row.state;
+  if (s.phase === 'closed') return 'closed';
+  if (s.players.some(p => p.id === id)) return null; // 既に入っている人は再入室できる（リロード復帰）
+  if (s.phase !== 'lobby') return 'playing';
+  if (s.players.length >= 4) return 'full';
+  return null;
+}
+function parseInvite(search) {
+  // 招待リンク ?room=123&host=名前 を解析する
+  try {
+    const params = new URLSearchParams(search || '');
+    const room = params.get('room') || '';
+    if (!/^\d{3}$/.test(room)) return null;
+    const host = (params.get('host') || '').trim().slice(0, 20);
+    return { room, host };
+  } catch (e) { return null; }
+}
+function hostNameOf(s) {
+  const h = s && s.players.find(p => p.id === s.hostId);
+  return h ? h.name : '';
+}
+function inviteUrl() {
+  return location.origin + location.pathname + '?room=' + roomCode + '&host=' + encodeURIComponent(hostNameOf(state));
+}
+function clearInviteParams() {
+  $('inviteBanner').classList.add('hidden');
+  try { history.replaceState(null, '', location.pathname); } catch (e) {}
 }
 async function saveRoom() {
   if (solo) { render(); return; }
   state.v = (state.v || 1) + 1;
+  state.lastActive = Date.now();
   await sb.from('card_rooms').update({ state, updated_at: new Date().toISOString() }).eq('code', roomCode);
   render();
 }
@@ -380,47 +450,135 @@ function genCode() {
   return String(100 + Math.floor(Math.random() * 900));
 }
 async function createRoom() {
-  err(''); saveName(); solo = false;
-  const s = newLobbyState(myId, myName());
-  let code = null;
-  for (let i = 0; i < 8 && !code; i++) {
-    const c = genCode();
-    const { error } = await sb.from('card_rooms').insert({ code: c, state: s });
-    if (!error) code = c;
-  }
-  if (!code) { err('部屋を作れませんでした。もう一度試してください'); return; }
-  roomCode = code; state = s;
-  subscribe(); render();
+  if (roomBusy) return;
+  roomBusy = true;
+  try {
+    err(''); saveName(); solo = false;
+    const s = newLobbyState(myId, myName());
+    let code = null;
+    for (let i = 0; i < 12 && !code; i++) {
+      const c = genCode();
+      const { error } = await sb.from('card_rooms').insert({ code: c, state: s, updated_at: new Date().toISOString() });
+      if (!error) { code = c; break; }
+      // コード衝突：期限切れ/閉じた部屋なら上書き再利用する（古い部屋がコードを占有し続けないように）
+      const row = await fetchRoomRow(c);
+      if (canReuseRoom(row)) {
+        s.v = ((row.state && row.state.v) || 1) + 1; // 旧部屋の参加者に「変わった」ことが伝わるよう版を進める
+        let q = sb.from('card_rooms').update({ state: s, updated_at: new Date().toISOString() }).eq('code', c);
+        // 上書き条件を付ける：その間に誰かが使い始めたら（ハートビートで延命されたら）失敗して別コードへ
+        if (!row.updated_at) q = q.is('updated_at', null);
+        else if (isRoomExpired(row)) q = q.lt('updated_at', new Date(Date.now() - ROOM_TTL_MS).toISOString());
+        else q = q.eq('state->>phase', 'closed');
+        const { data } = await q.select('code');
+        if (data && data.length) code = c;
+      }
+    }
+    if (!code) { err('部屋を作れませんでした。もう一度試してください'); return; }
+    roomCode = code; state = s;
+    clearInviteParams();
+    subscribe(); render();
+  } finally { roomBusy = false; }
 }
 async function joinRoom() {
-  err(''); saveName(); solo = false;
-  const code = ($('codeInput').value || '').trim().toUpperCase();
-  if (!/^\d{3}$/.test(code)) { err('3桁の数字を入れてください'); return; }
-  const s = await fetchRoom(code);
-  if (!s) { err('そのコードの部屋が見つかりません'); return; }
-  if (!s.players.some(p => p.id === myId)) {
-    if (s.phase !== 'lobby') { err('その部屋はもうゲーム中です'); return; }
-    if (s.players.length >= 4) { err('その部屋は満員です（4人まで）'); return; }
-    s.players.push({ id: myId, name: myName(), hand: [], coins: 0, gave: false });
-    pushLog(s, myName() + 'さんが入りました');
+  if (roomBusy) return;
+  roomBusy = true;
+  try {
+    err(''); saveName(); solo = false;
+    const code = ($('codeInput').value || '').trim().toUpperCase();
+    if (!/^\d{3}$/.test(code)) { err('3桁の数字を入れてください'); return; }
+    const row = await fetchRoomRow(code);
+    const reason = joinBlockReason(row, myId);
+    if (reason === 'notfound') { err('そのコードの部屋が見つかりません'); return; }
+    if (reason === 'expired') { err('その部屋は期限切れです（15分以上使われていません）。ホストに新しい部屋を作ってもらってね'); return; }
+    if (reason === 'closed') { err('その部屋は閉じられました。ホストに新しい部屋を作ってもらってね'); return; }
+    if (reason === 'playing') { err('その部屋はもうゲーム中です'); return; }
+    if (reason === 'full') { err('その部屋は満員です（4人まで）'); return; }
+    const s = row.state;
     roomCode = code; state = s;
-    await saveRoom();
-  } else {
-    roomCode = code; state = s;
+    if (!s.players.some(p => p.id === myId)) {
+      s.players.push({ id: myId, name: myName(), hand: [], coins: 0, gave: false });
+      pushLog(s, myName() + 'さんが入りました');
+      await saveRoom();
+    }
+    subscribe(); render();
+  } finally { roomBusy = false; }
+}
+function adoptRemoteState(s) {
+  if (leavingRoom) return;
+  // 自分がもう参加者でない＝部屋が期限切れで再利用された/閉じられた
+  if (!s || s.phase === 'closed' || !s.players.some(p => p.id === myId)) {
+    exitToHome('部屋が期限切れになりました。もう一度部屋を作るか、招待リンクをもらい直してね');
+    return;
   }
-  subscribe(); render();
+  // ハートビート（updated_atのみ更新）の通知では再描画しない。古い版への巻き戻しもしない
+  if (state && (s.v || 0) > (state.v || 0)) { state = s; pickMode = null; render(); }
 }
 function subscribe() {
-  sb.channel('card-room-' + roomCode)
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'card_rooms', filter: 'code=eq.' + roomCode }, payload => {
-      if (payload.new && payload.new.state) { state = payload.new.state; pickMode = null; render(); }
+  if (roomChannel) { sb.removeChannel(roomChannel); roomChannel = null; }
+  const code = roomCode;
+  roomChannel = sb.channel('card-room-' + code + '-' + Date.now().toString(36))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'card_rooms', filter: 'code=eq.' + code }, payload => {
+      if (roomCode !== code) return;
+      if (payload.new && payload.new.state) adoptRemoteState(payload.new.state);
     }).subscribe();
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = setInterval(async () => {
-    if (!roomCode) return;
-    const s = await fetchRoom(roomCode);
-    if (s && state && s.v !== state.v) { state = s; pickMode = null; render(); }
+    if (!roomCode || roomCode !== code) return;
+    const row = await fetchRoomRow(code);
+    if (roomCode !== code) return;
+    if (!row) { exitToHome('部屋が見つからなくなりました。もう一度部屋を作ってね'); return; }
+    adoptRemoteState(row.state);
   }, 4000);
+  startHeartbeat();
+}
+function heartbeat() {
+  // updated_at だけを更新して延命する（stateを書き換えないので対戦の進行を邪魔しない）
+  if (!roomCode || solo || !state || state.phase === 'closed') return;
+  sb.from('card_rooms').update({ updated_at: new Date().toISOString() }).eq('code', roomCode).then(() => {}, () => {});
+}
+function startHeartbeat() {
+  if (heartbeatTimer) clearInterval(heartbeatTimer);
+  heartbeatTimer = setInterval(heartbeat, HEARTBEAT_MS);
+}
+function stopRoomSync() {
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
+  if (roomChannel) { sb.removeChannel(roomChannel); roomChannel = null; }
+}
+function exitToHome(msg) {
+  stopRoomSync();
+  solo = false; state = null; roomCode = null; pickMode = null; giveCard = null; leavingRoom = false;
+  clearInviteParams();
+  render();
+  err(msg || '');
+}
+async function leaveRoom() {
+  // ロビー/ゲーム終了後の退室。ホストが抜けたら次の人にホストを引き継ぎ、誰もいなくなったら部屋を閉じる
+  if (!state || solo) { exitToHome(); return; }
+  leavingRoom = true;
+  const s = state;
+  const wasHost = s.hostId === myId;
+  s.players = s.players.filter(p => p.id !== myId);
+  if (!s.players.length) {
+    s.phase = 'closed';
+  } else {
+    if (wasHost) s.hostId = s.players[0].id;
+    pushLog(s, myName() + 'さんが退室しました' + (wasHost ? '（' + s.players[0].name + 'さんがホストになりました）' : ''));
+  }
+  await saveRoom();
+  exitToHome();
+}
+async function rematch() {
+  // ゲーム終了後の再戦（ホストのみ・同じメンバーで最初から）
+  if (!state || state.phase !== 'gameEnd' || state.hostId !== myId || state.players.length < 2) return;
+  state.starter = 0;
+  state.round = 1;
+  state.pool = TOTAL_COINS;
+  state.winners = null;
+  for (const p of state.players) p.coins = 0;
+  state = dealRound(state);
+  sndDeal();
+  await saveRoom();
 }
 async function startGame() {
   if (state.players.length < 2) return;
@@ -567,7 +725,7 @@ async function declareWin() {
 function startSolo(n) {
   err(''); saveName();
   solo = true; roomCode = null; pickMode = null; giveCard = null;
-  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  stopRoomSync();
   const players = [{ id: myId, name: myName(), hand: [], coins: 0, gave: false }];
   const personas = shuffle(['poker', 'hot', 'calm']);
   for (let i = 1; i <= n; i++) { const ps = personas[(i - 1) % personas.length]; players.push({ id: 'cpu' + i, name: CHAR_NAME[ps], hand: [], coins: 0, gave: false, cpu: true, persona: ps }); }
@@ -948,10 +1106,12 @@ function openPile(kind) {
 }
 function closePile() { $('pileModal').classList.add('hidden'); }
 function render() {
-  if (!state) { show('home'); return; }
+  if (!state || state.phase === 'closed') { show('home'); return; }
   if (state.phase === 'lobby') {
     show('lobby');
+    $('lobbyHost').textContent = hostNameOf(state) + 'さんの部屋';
     $('lobbyCode').textContent = roomCode;
+    $('inviteLinkText').textContent = inviteUrl();
     $('lobbyPlayers').innerHTML = '';
     for (const p of state.players) {
       const row = document.createElement('div');
@@ -1072,7 +1232,33 @@ function renderActions() {
       area.innerHTML = '<div class="sub">ホストが次のラウンドを始めるのを待っています…</div>';
     }
     if (state.phase === 'gameEnd') {
-      area.innerHTML = '<div class="sub">おつかれさまでした！また遊んでね。</div>';
+      const d = document.createElement('div'); d.className = 'sub';
+      d.textContent = 'おつかれさまでした！';
+      area.appendChild(d);
+      if (solo) {
+        const cpuCount = state.players.length - 1;
+        const b = document.createElement('button'); b.className = 'btn-main'; b.textContent = '🔁 再戦する';
+        b.onclick = () => startSolo(cpuCount); area.appendChild(b);
+        const q = document.createElement('button'); q.className = 'btn-sub'; q.textContent = '退室する（トップへ）';
+        q.onclick = exitSolo; area.appendChild(q);
+      } else if (state.hostId === myId) {
+        const b = document.createElement('button'); b.className = 'btn-main'; b.textContent = '🔁 再戦する（同じメンバーで）';
+        b.disabled = state.players.length < 2;
+        b.onclick = rematch; area.appendChild(b);
+        if (state.players.length < 2) {
+          const w = document.createElement('div'); w.className = 'sub';
+          w.textContent = '相手が退室したので再戦できません';
+          area.appendChild(w);
+        }
+        const q = document.createElement('button'); q.className = 'btn-sub'; q.textContent = '退室する';
+        q.onclick = leaveRoom; area.appendChild(q);
+      } else {
+        const w = document.createElement('div'); w.className = 'sub';
+        w.textContent = 'ホストが再戦を選ぶのを待っています…';
+        area.appendChild(w);
+        const q = document.createElement('button'); q.className = 'btn-sub'; q.textContent = '退室する';
+        q.onclick = leaveRoom; area.appendChild(q);
+      }
     }
     return;
   }
@@ -1290,6 +1476,43 @@ $('quitSoloBtn').onclick = exitSolo;
 $('createBtn').onclick = createRoom;
 $('joinBtn').onclick = joinRoom;
 $('startBtn').onclick = startGame;
+$('leaveLobbyBtn').onclick = leaveRoom;
+$('copyInviteBtn').onclick = async () => {
+  const url = inviteUrl();
+  try {
+    await navigator.clipboard.writeText(url);
+    $('copyInviteBtn').textContent = '✅ コピーしました';
+  } catch (e) {
+    prompt('この招待リンクをコピーして送ってね', url);
+  }
+  setTimeout(() => { $('copyInviteBtn').textContent = '🔗 招待リンクをコピー'; }, 2000);
+};
+$('shareInviteBtn').onclick = async () => {
+  const url = inviteUrl();
+  const text = 'やっちろカードゲームで対戦しよう！' + hostNameOf(state) + 'さんの部屋（部屋番号' + roomCode + '）に入れるよ';
+  if (navigator.share) {
+    try { await navigator.share({ title: 'やっちろカードゲーム', text, url }); } catch (e) { /* キャンセル */ }
+  } else {
+    try {
+      await navigator.clipboard.writeText(text + '\n' + url);
+      $('shareInviteBtn').textContent = '✅ コピーしました';
+      setTimeout(() => { $('shareInviteBtn').textContent = '📤 招待リンクを送る'; }, 2000);
+    } catch (e) { prompt('この招待リンクをコピーして送ってね', url); }
+  }
+};
+document.addEventListener('visibilitychange', () => { if (!document.hidden) heartbeat(); });
+/* 招待リンク（?room=123&host=名前）で開いたとき：製作者名を表示し、名前入力→入室の流れにする（自動入室はしない） */
+(function initInvite() {
+  const inv = parseInvite(location.search);
+  if (!inv) return;
+  $('codeInput').value = inv.room;
+  const banner = $('inviteBanner');
+  banner.textContent = inv.host
+    ? '🎴 ' + inv.host + 'さんの部屋に招待されています（部屋番号' + inv.room + '）。名前を入れて「部屋に入る」を押してね'
+    : '🎴 部屋' + inv.room + 'への招待です。名前を入れて「部屋に入る」を押してね';
+  banner.classList.remove('hidden');
+  if (!$('nameInput').value) $('nameInput').focus();
+})();
 $('pileClose').onclick = closePile;
 $('pileModal').onclick = (e) => { if (e.target === $('pileModal')) closePile(); };
 render();
