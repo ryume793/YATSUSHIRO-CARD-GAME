@@ -1106,8 +1106,9 @@ function openPile(kind) {
 }
 function closePile() { $('pileModal').classList.add('hidden'); }
 function render() {
-  if (!state || state.phase === 'closed') { show('home'); return; }
+  if (!state || state.phase === 'closed') { setBgmMode('title'); show('home'); return; }
   if (state.phase === 'lobby') {
+    setBgmMode('title');
     show('lobby');
     $('lobbyHost').textContent = hostNameOf(state) + 'さんの部屋';
     $('lobbyCode').textContent = roomCode;
@@ -1124,6 +1125,7 @@ function render() {
     $('lobbyWait').textContent = state.players.length < 2 ? 'あと1人以上、友だちが入るのを待っています…' : (isHost ? '全員そろったらスタート！' : 'ホストがスタートするのを待っています…');
     return;
   }
+  setBgmMode(state.phase === 'gameEnd' ? 'stop' : 'game');
   show('game');
   const banner = $('turnBanner');
   const cur = state.players[state.turn];
@@ -1333,14 +1335,15 @@ function renderActions() {
 }
 
 /* ---------- sound (synth SE + BGM) ---------- */
-let actx = null, masterGain = null, bgmTimer = null, bgmStep = 0;
+let actx = null, masterGain = null;
 let soundOn = localStorage.getItem('ycg_sound') !== '0';
 function ensureAudio() {
-  if (actx) { if (actx.state === 'suspended') actx.resume(); return; }
+  if (actx) { if (actx.state !== 'running') actx.resume(); if (soundOn && !bgmPlaying) startBgmMode(bgmMode); return; }
   try {
     actx = new (window.AudioContext || window.webkitAudioContext)();
     masterGain = actx.createGain(); masterGain.gain.value = 0.5; masterGain.connect(actx.destination);
-    startBgm();
+    if (actx.state !== 'running') actx.resume();
+    startBgmMode(bgmMode);
   } catch (e) { /* no audio */ }
 }
 document.addEventListener('pointerdown', ensureAudio);
@@ -1376,26 +1379,59 @@ function sndTake() { tone(587, 0, 0.1, 'triangle', 0.15); tone(880, 0.07, 0.15, 
 function sndGive() { tone(880, 0, 0.1, 'triangle', 0.13); tone(659, 0.07, 0.15, 'triangle', 0.13); }
 function sndWin() { [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.09, 0.22, 'triangle', 0.17)); tone(1319, 0.38, 0.32, 'triangle', 0.15); noiseBurst(0.05, 0.3, 0.05, 5200); }
 function sndDeal() { noiseBurst(0, 0.09, 0.18, 2200); noiseBurst(0.1, 0.09, 0.18, 2000); }
-/* やっちろテーマ（Umedaの歌を聞き取り採譜したMIDI風アレンジ / C major, 100BPM, 8分音符×64ステップ） */
-const BGM_LEAD = [392.0,392.0,0,329.63,261.63,0,293.66,392.0,392.0,329.63,0,246.94,261.63,0,261.63,261.63,0,293.66,246.94,246.94,261.63,261.63,0,261.63,0,246.94,246.94,0,0,293.66,293.66,0,293.66,0,293.66,293.66,293.66,261.63,0,329.63,0,293.66,293.66,0,329.63,261.63,329.63,261.63,0,293.66,293.66,293.66,0,293.66,261.63,261.63,261.63,261.63,0,261.63,0,329.63,329.63,293.66,261.63,246.94,261.63,261.63,261.63,261.63,261.63,261.63];
-const BGM_BASS = [65.41,0,65.41,0,98.0,0,65.41,0,65.41,0,65.41,0,98.0,0,65.41,0,98.0,0,98.0,0,146.83,0,98.0,0,98.0,0,98.0,0,146.83,0,98.0,0,98.0,0,98.0,0,146.83,0,98.0,0,65.41,0,65.41,0,98.0,0,65.41,0,98.0,0,98.0,0,146.83,0,98.0,0,65.41,0,65.41,0,98.0,0,65.41,0,65.41,0,65.41,0,98.0,0,65.41,0];
-function startBgm() {
-  if (bgmTimer) return;
-  bgmTimer = setInterval(() => {
-    if (!soundOn || !actx) return;
-    const i = bgmStep % 72;
-    if (BGM_LEAD[i]) { let run = 1; while (run < 8 && BGM_LEAD[(i + run) % 72] === BGM_LEAD[i]) run++; tone(BGM_LEAD[i], 0, Math.min(0.92, run * 0.219), 'square', 0.03); }
-    if (BGM_BASS[i]) tone(BGM_BASS[i], 0, 0.28, 'triangle', 0.09);
-    if (i % 2 === 0) noiseBurst(0, 0.03, 0.01, 6200);
-    bgmStep++;
-  }, 231);
+/* やっちろテーマ v16: タイトル98BPM / ゲーム92BPM軽やかループ */
+let bgmMode = 'title', bgmPlaying = null, bgmSource = null, bgmGain = null, bgmGen = 0;
+const bgmBuffers = {}, bgmLoading = {};
+function bgmFile(mode) {
+  if (mode === 'title') return 'bgm-title98.mp3';
+  const canOgg = document.createElement('audio').canPlayType('audio/ogg; codecs="vorbis"');
+  return canOgg ? 'bgm-game92-loop.ogg' : 'bgm-game92-loop.mp3';
+}
+function stopBgm(fade) {
+  bgmGen++;
+  if (!bgmSource) { bgmPlaying = null; return; }
+  const src = bgmSource, g = bgmGain;
+  bgmSource = null; bgmPlaying = null;
+  try {
+    if (fade && actx && g) {
+      g.gain.cancelScheduledValues(actx.currentTime);
+      g.gain.setValueAtTime(g.gain.value, actx.currentTime);
+      g.gain.linearRampToValueAtTime(0, actx.currentTime + fade);
+      src.stop(actx.currentTime + fade + 0.05);
+    } else src.stop();
+  } catch (e) {}
+}
+async function startBgmMode(mode) {
+  if (!actx || !soundOn || mode === 'stop' || bgmPlaying === mode) return;
+  const gen = ++bgmGen;
+  try {
+    if (!bgmBuffers[mode]) {
+      if (!bgmLoading[mode]) bgmLoading[mode] = fetch(bgmFile(mode)).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(b => actx.decodeAudioData(b));
+      bgmBuffers[mode] = await bgmLoading[mode];
+    }
+    if (gen !== bgmGen || !soundOn || bgmMode !== mode || document.hidden) return;
+    stopBgm(0.25); bgmGen = gen;
+    bgmGain = actx.createGain(); bgmGain.gain.value = 0;
+    bgmGain.connect(masterGain);
+    bgmSource = actx.createBufferSource();
+    bgmSource.buffer = bgmBuffers[mode]; bgmSource.loop = true;
+    bgmSource.connect(bgmGain); bgmSource.start();
+    bgmGain.gain.linearRampToValueAtTime(0.75, actx.currentTime + 0.4);
+    bgmPlaying = mode;
+  } catch (e) { delete bgmLoading[mode]; /* 失敗は次回再試行。ゲームとSEは続行 */ }
+}
+function setBgmMode(mode) {
+  if (bgmMode === mode && (mode === 'stop' || bgmPlaying === mode || !actx)) return;
+  bgmMode = mode;
+  if (mode === 'stop') stopBgm(0.4);
+  else if (bgmPlaying !== mode) startBgmMode(mode);
 }
 $('soundBtn').textContent = soundOn ? '🔊' : '🔇';
 $('soundBtn').onclick = () => {
   soundOn = !soundOn;
   localStorage.setItem('ycg_sound', soundOn ? '1' : '0');
   $('soundBtn').textContent = soundOn ? '🔊' : '🔇';
-  if (soundOn) { ensureAudio(); sndTake(); }
+  if (soundOn) { ensureAudio(); startBgmMode(bgmMode); sndTake(); } else stopBgm(0.15);
 };
 
 /* ---------- drag & drop（もらう／あげる） ---------- */
@@ -1500,7 +1536,9 @@ $('shareInviteBtn').onclick = async () => {
     } catch (e) { prompt('この招待リンクをコピーして送ってね', url); }
   }
 };
-document.addEventListener('visibilitychange', () => { if (!document.hidden) heartbeat(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopBgm(0.1); else { heartbeat(); if (actx && actx.state === 'suspended') actx.resume(); startBgmMode(bgmMode); } });
+window.addEventListener('pagehide', () => stopBgm(0));
+window.addEventListener('pageshow', () => { if (actx && actx.state !== 'running') actx.resume(); startBgmMode(bgmMode); });
 /* 招待リンク（?room=123&host=名前）で開いたとき：製作者名を表示し、名前入力→入室の流れにする（自動入室はしない） */
 (function initInvite() {
   const inv = parseInvite(location.search);
