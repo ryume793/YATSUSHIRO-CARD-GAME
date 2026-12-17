@@ -1383,8 +1383,9 @@ function sndDeal() { noiseBurst(0, 0.09, 0.18, 2200); noiseBurst(0.1, 0.09, 0.18
 let bgmMode = 'title', bgmPlaying = null, bgmSource = null, bgmGain = null, bgmGen = 0;
 const bgmBuffers = {}, bgmLoading = {};
 function bgmFile(mode) {
-  if (mode === 'title') return 'bgm-title98.mp3';
+  // ループ専用音源（残響を頭へ折り返し済み）。oggはgapless、mp3はSafari用
   const canOgg = document.createElement('audio').canPlayType('audio/ogg; codecs="vorbis"');
+  if (mode === 'title') return canOgg ? 'bgm-title98-loop.ogg' : 'bgm-title98-loop.mp3';
   return canOgg ? 'bgm-game92-loop.ogg' : 'bgm-game92-loop.mp3';
 }
 function stopBgm(fade) {
