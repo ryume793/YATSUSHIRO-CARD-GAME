@@ -1379,14 +1379,14 @@ function sndTake() { tone(587, 0, 0.1, 'triangle', 0.15); tone(880, 0.07, 0.15, 
 function sndGive() { tone(880, 0, 0.1, 'triangle', 0.13); tone(659, 0.07, 0.15, 'triangle', 0.13); }
 function sndWin() { [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.09, 0.22, 'triangle', 0.17)); tone(1319, 0.38, 0.32, 'triangle', 0.15); noiseBurst(0.05, 0.3, 0.05, 5200); }
 function sndDeal() { noiseBurst(0, 0.09, 0.18, 2200); noiseBurst(0.1, 0.09, 0.18, 2000); }
-/* やっちろテーマ v16: タイトル98BPM / ゲーム92BPM軽やかループ */
+/* やっちろテーマ v18: タイトル98BPM / ゲーム82BPM穏やかループ */
 let bgmMode = 'title', bgmPlaying = null, bgmSource = null, bgmGain = null, bgmGen = 0;
 const bgmBuffers = {}, bgmLoading = {};
 function bgmFile(mode) {
   // ループ専用音源（残響を頭へ折り返し済み）。oggはgapless、mp3はSafari用
   const canOgg = document.createElement('audio').canPlayType('audio/ogg; codecs="vorbis"');
   if (mode === 'title') return canOgg ? 'bgm-title98-loop.ogg' : 'bgm-title98-loop.mp3';
-  return canOgg ? 'bgm-game92-loop.ogg' : 'bgm-game92-loop.mp3';
+  return canOgg ? 'bgm-game82-loop.ogg' : 'bgm-game82-loop.mp3';
 }
 function stopBgm(fade) {
   bgmGen++;
